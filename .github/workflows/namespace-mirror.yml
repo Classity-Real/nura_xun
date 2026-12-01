@@ -1,17 +1,10 @@
 name: Namespace artifact mirror
 
-# After a successful "Build xun kernel" run, re-publish the important
-# artifacts into Namespace high-performance storage so they are easy to
-# pull from other Namespace jobs / runners.
-
 on:
-  workflow_run:
-    workflows: ["Build xun kernel"]
-    types: [completed]
   workflow_dispatch:
     inputs:
       run_id:
-        description: "Optional successful Build xun kernel run ID to mirror"
+        description: "successful Build run ID to mirror"
         required: false
         default: ""
 
