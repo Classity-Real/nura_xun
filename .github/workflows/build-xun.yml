@@ -27,7 +27,7 @@ on:
 jobs:
   build:
     if: ${{ github.event_name != 'workflow_dispatch' || inputs.target == 'boot' || inputs.target == 'both' }}
-    runs-on: namespace-profile-workshop
+    runs-on: namespace-profile-main
     steps:
       - name: Checkout
         uses: actions/checkout@v4
