@@ -1,5 +1,14 @@
 # Cameras
 
+> Commit `9f89664` ("usb: fix OTG host mode") accidentally deleted the
+> `&cci`/`&cci_i2c0`/`&cci_i2c1`/`rear_camera`/`front_camera` nodes described
+> below from `sm6225-xiaomi-xun.dts` while restoring the USB Type-C graph --
+> the same kind of accidental deletion that briefly dropped the touchscreen
+> node (restored in `daa9f6a`), but this one was never restored until now.
+> The nodes below have been put back verbatim from `9f89664^`; the I2C
+> findings in this document predate that regression and should still hold,
+> but have not been re-verified against real hardware since the restore.
+
 Status: the modules and their wiring are known, the mainline drivers and
 device-tree nodes are in place, but the sensor dies do not answer on I2C.
 The CAMSS/CCI side works; the module EEPROM and the rear actuator on the same

@@ -1,5 +1,14 @@
 # Speaker audio
 
+> Commit `9f89664` ("usb: fix OTG host mode") accidentally deleted the whole
+> ADSP/AudioReach/WCD937x/LPASS block (the sound card, DAI links, macros,
+> SoundWire controllers and the `remoteproc_adsp` glink/q6apm/q6prm services)
+> from `sm6225-xiaomi-xun.dts`, along with the unrelated `&soc { restart@
+> 440b000 }` PS_HOLD node this document's shutdown section depends on --
+> same class of accidental deletion as the touchscreen node (restored in
+> `daa9f6a`), but this half was never restored until now. Put back verbatim
+> from `9f89664^`; not re-verified against real hardware since the restore.
+
 The tablet has four speakers, each driven by a Foursemi FS1815 amplifier
 behind the WCD937x codec. This is the path from an application to the
 speakers and what had to be built for it.
