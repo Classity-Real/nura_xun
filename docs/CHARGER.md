@@ -144,11 +144,32 @@ The WUSB3801 needs a state-machine reset at probe; this board otherwise leaves
 its CC status at zero. `build/patches/wusb3801-typec-psy.patch` adds that reset
 and publishes the CC current as the `wusb3801` power supply.
 
+## OTG boost (USB host mode)
+
+The 2-006a charger (PN=4, REG14=0x64) is a Southchip **SC89890H**, not a
+genuine TI BQ25890, and that matters specifically for the boost converter
+used to power a USB host-mode device:
+
+- The SC89890H will not assert boost while `CHG_CONFIG` (REG03[4]) is still
+  set. `bq25890_set_otg_cfg()` now clears `F_CHG_CFG` before setting
+  `F_OTG_CFG = 1`, and restores it after `F_OTG_CFG` is cleared again.
+- Its VBOOST field (REG0A[7:4]) is encoded as 3.9 V + `idx` * 100 mV, not
+  the TI 4.55 V + `idx` * 64 mV `TBL_BOOSTV` mapping the mainline driver
+  assumes, so the generic `ti,boost-voltage` -> index conversion undershoots
+  (idx 0x7 yields ~4.6 V here, not 5 V). `bq25890_hw_init()` now forces
+  `boostv = 0xb` (REG0A = 0xb3) directly for a real 5.0 V OTG rail.
+
+Both quirks are gated on `is_bq2589x` (set in `bq2589x-id.patch`) and applied
+in `build/build-xun.sh` against the kernel source, since no upstream kernel
+source is vendored in this repo for a static context-diff patch to target
+reliably. Not verified against real `/sys/kernel/debug/regmap/2-006a/registers`
+output or `lsusb -t` under a host-mode load yet -- please check both after
+flashing and report back if the boost voltage or sequencing still look wrong.
+
 ## Limits
 
 - No USB Power Delivery / PPS negotiation: the 18 W mode uses the BQ2589X's
   Quick Charge handshake, not the Type-C CC lines.
-- The OTG boost regulator is registered by the driver but has not been used.
 - Charging while the tablet is powered off is still the bootloader's
   configuration: Linux only runs when the tablet is on.
 - The charger's JEITA temperature windows are left at the chip defaults; the

@@ -326,6 +326,86 @@ if ! grep -q 'BQ2589X_FAST_CHARGE_IINLIM_UA' "$SRC/drivers/power/supply/bq25890_
 		exit 1
 	}
 fi
+# The actual chip on this board (2-006a, PN=4, REG14=0x64) is a Southchip
+# SC89890H, not a genuine TI BQ25890. Two consequences for OTG boost:
+#  - the SC89890H will not assert the boost rail while CHG_CFG (REG03[4])
+#    is still set, so CHG_CFG must be cleared before OTG_CFG is set, and
+#    restored only after OTG_CFG is cleared again;
+#  - its VBOOST field (REG0A[7:4]) is 3.9 V + val*100 mV, not the TI
+#    4.55 V + val*64 mV TBL_BOOSTV mapping the driver assumes, so TI's
+#    idx 0x7 only yields ~4.6 V here; idx 0xb (REG0A=0xb3) gives 5.0 V.
+BQ_CHG=$SRC/drivers/power/supply/bq25890_charger.c
+if ! grep -q 'SC89890H' "$BQ_CHG"; then
+	python3 - "$BQ_CHG" <<'PYEOF'
+import sys
+path = sys.argv[1]
+s = open(path).read()
+
+old_fn = '''static int bq25890_set_otg_cfg(struct bq25890_device *bq, u8 val)
+{
+	int ret;
+
+	ret = bq25890_field_write(bq, F_OTG_CFG, val);
+	if (ret < 0)
+		dev_err(bq->dev, "Error switching to boost/charger mode: %d\\n", ret);
+
+	return ret;
+}'''
+new_fn = '''static int bq25890_set_otg_cfg(struct bq25890_device *bq, u8 val)
+{
+	int ret;
+
+	/*
+	 * SC89890H quirk: the chip blocks the OTG boost converter while
+	 * CHG_CONFIG (F_CHG_CFG) is still set, unlike a real BQ25890.
+	 * Drop it before enabling boost and put it back once boost is off.
+	 */
+	if (bq->is_bq2589x && val) {
+		ret = bq25890_field_write(bq, F_CHG_CFG, 0);
+		if (ret < 0)
+			dev_err(bq->dev, "Error clearing CHG_CFG for OTG: %d\\n", ret);
+	}
+
+	ret = bq25890_field_write(bq, F_OTG_CFG, val);
+	if (ret < 0)
+		dev_err(bq->dev, "Error switching to boost/charger mode: %d\\n", ret);
+
+	if (bq->is_bq2589x && !val) {
+		int ret2 = bq25890_field_write(bq, F_CHG_CFG, 1);
+		if (ret2 < 0)
+			dev_err(bq->dev, "Error restoring CHG_CFG after OTG: %d\\n", ret2);
+	}
+
+	return ret;
+}'''
+assert s.count(old_fn) == 1, "bq25890_set_otg_cfg anchor not found or not unique"
+s = s.replace(old_fn, new_fn)
+
+old_anchor = '''	/* initialize currents/voltages and other parameters */
+	ret = bq25890_rw_init_data(bq);'''
+new_anchor = '''	/*
+	 * SC89890H quirk: its VBOOST encoding (REG0A[7:4] = 3.9 V + idx *
+	 * 100 mV) does not match the TI TBL_BOOSTV table (4.55 V + idx *
+	 * 64 mV) this driver uses to turn a requested boost voltage into a
+	 * register index, so the computed index undershoots the real
+	 * voltage. Force idx 0xb (REG0A = 0xb3) directly for a real 5.0 V
+	 * OTG rail, overriding whatever "ti,boost-voltage" resolved to.
+	 */
+	if (bq->is_bq2589x)
+		bq->init_data.boostv = 0xb;
+
+	/* initialize currents/voltages and other parameters */
+	ret = bq25890_rw_init_data(bq);'''
+assert s.count(old_anchor) == 1, "bq25890_rw_init_data anchor not found or not unique"
+s = s.replace(old_anchor, new_anchor)
+
+open(path, "w").write(s)
+PYEOF
+	grep -q 'SC89890H' "$BQ_CHG" || {
+		echo "failed to apply SC89890H OTG boost quirk to $BQ_CHG" >&2
+		exit 1
+	}
+fi
 # The WUSB3801 driver publishes the CC current so the charger can use 5 V/3 A
 # with a PD-only supply, and its VBUS regulator is optional on this board.
 if ! grep -q 'wusb3801_psy' "$SRC/drivers/usb/typec/wusb3801.c"; then
