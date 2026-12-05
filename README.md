@@ -9,6 +9,19 @@ with GNOME on Wayland. The kernel, device tree and board drivers live under
 `build/make-install-image.sh` builds a flashable Alpine + GNOME image. The
 ADSP sensor core and the cameras are the main pieces still missing.
 
+## Fix on the invalid argument
+```bash
+e2fsck -fy /dev/mmcblk1p91
+e2fsck -fy /dev/mmcblk1p91
+tune2fs -O ^has_journal /dev/mmcblk1p91
+tune2fs -O has_journal /dev/mmcblk1p91
+e2fsck -fy /dev/mmcblk1p91
+reboot -f
+```
+
+
+
+
 ## What works
 
 - Display: M84 panel, 1200×1920, correct orientation, 90 Hz mode list.
@@ -68,29 +81,3 @@ ADSP sensor core and the cameras are the main pieces still missing.
 | [`docs/reference/`](docs/reference/) | Decompiled stock xun device-tree overlay and merged device tree, plus stock boot information |
 | [`build/`](build/) | The port itself: DTS, panel/touch/fuel-gauge drivers, kernel config, topology, UCM, on-device files |
 | [`scripts/`](scripts/) | Reproducible DTBO unpacking and overlay-merging helpers |
-
-## Short version
-
-What this is built on:
-
-- The `sm6225-mainline` kernel fork (Linux 7.2) for SM6225: DPU/DSI/DSC, Adreno
-  610, eMMC, USB, SD, GENI I²C/SPI/UART, WCN3990, LPASS/q6apm, remoteprocs.
-- The tapas bring-up tree for the Redmi Note 12 4G for the v4 boot shim, the
-  initramfs and the base kernel config.
-- The stock Redmi Pad SE device tree, recovered from a full partition dump
-  together with the xun DTBO overlay, for the board wiring.
-
-What was added here:
-
-- An `sm6225-xiaomi-xun` device tree, panel drivers for the three M84 LCD
-  variants, an FT8203 SPI touch driver, an SH366101 fuel gauge driver, the
-  LPASS/AudioReach audio description, the ALSA UCM profile, and the boot
-  integration for the v4 Android boot header.
-
-## Target
-
-- Mainline-first kernel, no Android GPL drivers where an upstream driver exists.
-- Reference distribution: postmarketOS edge, but the kernel/DTS work is
-  distribution-independent.
-- Keep the Android slot bootable while the port is developed.
-- Do not require opening the device or using EDL for normal installation.
