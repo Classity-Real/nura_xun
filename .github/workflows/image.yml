@@ -1,103 +1,223 @@
-# Gera as imagens de instalação (boot_b + userdata) a partir da ROM fastboot
-# OFICIAL da Xiaomi, para quem não tem um dump do próprio tablet.
+# Build a complete xun install image from the official Xiaomi fastboot ROM.
 #
-# Rode em Actions > "Imagem de instalação" > Run workflow e informe:
-#   rom_url    link .tgz da ROM fastboot da MESMA versão do seu tablet
-#   ssh_pubkey sua chave pública SSH (conteúdo de ~/.ssh/id_ed25519.pub)
+# Run: Actions > "xun install image" > Run workflow.
+# Use the exact same HyperOS fastboot ROM version as the tablet.
 #
-# ATENÇÃO: as imagens contêm firmware proprietário da Xiaomi tirado da ROM.
-# Num repositório público, artefatos podem ser baixados por qualquer conta
-# do GitHub; por isso ficam só 2 dias. Baixe e apague depois.
-name: Imagem de instalação
+# The artifact contains proprietary Xiaomi firmware extracted from that ROM.
+# Keep artifact retention short and do not publish/share it publicly.
+name: xun install image
 
 on:
   workflow_dispatch:
     inputs:
       rom_url:
-        description: "URL da ROM fastboot oficial (.tgz) da mesma versão do tablet"
+        description: "HTTPS URL of the official xun fastboot ROM (.tgz), matching the tablet's HyperOS version"
         required: true
+        type: string
+      rom_sha256:
+        description: "Optional SHA-256 of the downloaded .tgz (64 hex characters)"
+        required: false
+        default: ""
+        type: string
       ssh_pubkey:
-        description: "Sua chave pública SSH (para entrar no tablet pelo cabo USB)"
+        description: "SSH public key (contents of ~/.ssh/id_ed25519.pub)"
         required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: xun-install-image
+  cancel-in-progress: false
 
 jobs:
   image:
     runs-on: ubuntu-latest
     timeout-minutes: 340
     env:
-      # espelhos oficiais (os padrões do projeto são chineses)
       KERNEL_URL: https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-7.2.1.tar.xz
       ALPINE_URL: https://dl-cdn.alpinelinux.org/alpine/v3.24
       MIRROR: https://dl-cdn.alpinelinux.org/alpine/v3.24
-    steps:
-      - uses: actions/checkout@v4
 
-      # O runner tem ~14 GB livres; kernel + ROM + rootfs precisam de ~35 GB
-      - name: Liberar espaço em disco
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      # The kernel tree, ROM and rootfs need substantially more than the
+      # default free space on a hosted runner.
+      - name: Free runner disk space
         run: |
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
             /opt/hostedtoolcache/CodeQL /usr/local/share/boost
           sudo docker image prune --all --force
           df -h /
 
-      - name: Dependências do host
+      - name: Install host build dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang lld llvm make bc flex bison libssl-dev \
-            libelf-dev cpio python3 m4 alsa-utils e2fsprogs curl git \
+          sudo apt-get install -y \
+            clang lld llvm make bc flex bison libssl-dev libelf-dev \
+            cpio python3 m4 alsa-utils e2fsprogs curl git xz-utils \
             android-sdk-libsparse-utils
 
-      - uses: docker/setup-qemu-action@v3
+      - name: Enable ARM64 containers
+        uses: docker/setup-qemu-action@v3
         with:
           platforms: arm64
 
-      # A chave passa por variável de ambiente, nunca interpolada no script
-      - name: Chave SSH
+      - name: Check repository build inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          required=(
+            build/firmware-from-rom.sh
+            build/fetch-sources.sh
+            build/mktplg.sh
+            build/build-xun.sh
+            build/sensors/build-hexagonrpcd.sh
+            build/make-install-image.sh
+            build/install-image-inner.sh
+            build/rootfs-init.sh
+            build/config/xun.config
+            build/kernel-dts/sm6225-xiaomi-xun.dts
+            build/kernel-touch/ft8203-spi.c
+            build/topology/SM6225-Xun.m4
+            build/install-packages.txt
+            build/lang-packages.txt
+            build/set-locale.sh
+          )
+          for file in "${required[@]}"; do
+            test -s "$file" || { echo "::error::Required build input missing or empty: $file"; exit 1; }
+          done
+          test -d build/kernel-panel
+          test -d build/kernel-battery
+          test -d build/kernel-audio
+          test -d build/patches
+          test -d build/device
+          test -d build/ucm2
+          echo "Repository preflight passed."
+
+      - name: Validate SSH public key
         env:
           SSH_PUBKEY: ${{ inputs.ssh_pubkey }}
         run: |
+          set -euo pipefail
           mkdir -p build/ssh
           printf '%s\n' "$SSH_PUBKEY" > build/ssh/xun_key.pub
+          grep -q '^ssh-ed25519 ' build/ssh/xun_key.pub || {
+            echo "::error::Provide an Ed25519 public key (ssh-ed25519 ...)."
+            exit 1
+          }
           ssh-keygen -l -f build/ssh/xun_key.pub
 
-      # Firmware: baixa a ROM em streaming e extrai só NON-HLOS, BTFM e super
-      - name: Firmware da ROM oficial
+      - name: Download and verify official fastboot ROM
         env:
           ROM_URL: ${{ inputs.rom_url }}
+          ROM_SHA256: ${{ inputs.rom_sha256 }}
         run: |
+          set -euo pipefail
+          case "$ROM_URL" in
+            https://*) ;;
+            *) echo "::error::ROM URL must use HTTPS."; exit 1 ;;
+          esac
           mkdir -p build/work/rom/images
-          curl -fL --retry 3 "$ROM_URL" |
-            tar -xz -C build/work/rom/images --strip-components=2 --wildcards \
-              '*/images/NON-HLOS.bin' '*/images/BTFM.bin' '*/images/super.img'
-          # roda o script num Alpine x86_64 (lpunpack, simg2img, erofs-utils)
-          docker run --rm --platform linux/amd64 -v "$PWD/build:/build" alpine:3.24 \
+          curl --fail --location --retry 3 --retry-all-errors \
+            --output build/work/rom/fastboot.tgz "$ROM_URL"
+          if [ -n "$ROM_SHA256" ]; then
+            [[ "$ROM_SHA256" =~ ^[[:xdigit:]]{64}$ ]] || {
+              echo "::error::ROM SHA-256 must contain exactly 64 hexadecimal characters."
+              exit 1
+            }
+            echo "$ROM_SHA256  build/work/rom/fastboot.tgz" | sha256sum --check
+          else
+            echo "No checksum supplied; recording the downloaded ROM hash:"
+            sha256sum build/work/rom/fastboot.tgz
+          fi
+          tar -tzf build/work/rom/fastboot.tgz | grep -E '(^|/)images/(NON-HLOS.bin|BTFM.bin|super.img)$'
+          tar -xzf build/work/rom/fastboot.tgz \
+            -C build/work/rom/images --strip-components=2 --wildcards \
+            '*/images/NON-HLOS.bin' '*/images/BTFM.bin' '*/images/super.img'
+          for file in NON-HLOS.bin BTFM.bin super.img; do
+            test -s "build/work/rom/images/$file" || {
+              echo "::error::ROM is missing images/$file (is this the official xun fastboot ROM?)"
+              exit 1
+            }
+          done
+
+      - name: Extract xun firmware from ROM
+        run: |
+          set -euo pipefail
+          docker run --rm --platform linux/amd64 \
+            -v "$PWD/build:/build" alpine:3.24 \
             sh /build/firmware-from-rom.sh /build/work/rom/images
-          sudo rm -rf build/work/rom
           sudo chown -R "$(id -u):$(id -g)" build/firmware
+          test -s build/firmware/qcom/sm6225/xiaomi/xun/adsp.mdt
+          test -s build/firmware/qcom/sm6225/xiaomi/xun/modem.mdt
+          test -s build/firmware/qcom/sm6225/xiaomi/xun/wlanmdsp.mbn
+          test -s build/firmware/qca/crbtfw13.tlv
+          test -s build/firmware/qca/crnv13.bin
+          find build/firmware -type f -printf '%P %s bytes\n' | sort
+          rm -rf build/work/rom
           df -h /
 
-      - name: Fontes (kernel, tapas, Alpine)
+      - name: Fetch pinned kernel, patches, boot shim and Alpine tools
         run: ./build/fetch-sources.sh
 
-      - name: Topologia de áudio
+      - name: Build AudioReach topology
         run: ./build/mktplg.sh
 
-      - name: Kernel e boot image
+      - name: Build kernel, xun device tree and boot image
         run: ./build/build-xun.sh
 
-      - name: hexagonrpcd do xun (sensores)
+      - name: Build xun ADSP sensor package
         run: ./build/sensors/build-hexagonrpcd.sh
 
-      - name: Rootfs Alpine + GNOME
+      - name: Build Alpine 3.24 + GNOME userdata image
         run: |
-          rm -rf build/src build/work/kernel-out   # libera espaço do kernel
+          set -euo pipefail
+          # The kernel tree is no longer needed; free space before building rootfs.
+          rm -rf build/src build/work/kernel-out
           ./build/make-install-image.sh
           xz -T0 -6 build/out/xun-install.img.sparse
 
-      - uses: actions/upload-artifact@v4
+      - name: Validate images and write flash instructions
+        run: |
+          set -euo pipefail
+          test -s build/out/boot-xun.img
+          test -s build/out/xun-install.img.sparse.xz
+          cat > build/out/FLASH-INSTRUCTIONS.txt <<'EOF'
+          Redmi Pad SE (xun) — Linux install image
+
+          1. Extract xun-install.img.sparse.xz with 7-Zip to obtain
+             xun-install.img.sparse.
+          2. Boot the tablet into fastboot and connect it to the PC.
+          3. Run:
+
+             fastboot flash boot_b boot-xun.img
+             fastboot flash userdata xun-install.img.sparse
+             fastboot --set-active=b
+             fastboot reboot
+
+          IMPORTANT:
+          - Flashing userdata replaces the existing userdata contents. Back up
+            anything important first. This is not an Android-preserving
+            dual-boot install: Android may need its userdata restored/recreated.
+          - boot_b is the Linux slot; boot_a is not flashed by these commands.
+          - Use the official fastboot ROM to restore the stock system if needed.
+          - The ROM must match the HyperOS version on this tablet.
+          - The image contains proprietary firmware extracted from that ROM.
+          EOF
+          sha256sum build/out/boot-xun.img build/out/xun-install.img.sparse.xz
+          ls -lh build/out/boot-xun.img build/out/xun-install.img.sparse.xz build/out/FLASH-INSTRUCTIONS.txt
+
+      - name: Upload install images
+        uses: actions/upload-artifact@v4
         with:
           name: xun-imagens
           retention-days: 2
+          if-no-files-found: error
           path: |
             build/out/boot-xun.img
             build/out/xun-install.img.sparse.xz
+            build/out/FLASH-INSTRUCTIONS.txt
