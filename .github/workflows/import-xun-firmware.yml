@@ -48,7 +48,7 @@ jobs:
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add build/firmware
+          git add -f build/firmware
           if git diff --cached --quiet; then
             echo "Firmware already present."
             exit 0
