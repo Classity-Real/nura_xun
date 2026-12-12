@@ -20,12 +20,12 @@ jobs:
         run: |
           set -euo pipefail
           SOURCE_REF="88b661c756a75bdcab5eae243bcf59c05ad02bd1"
-          git clone --depth=1 --filter=blob:none --branch xun-bringup-fixes https://github.com/shaka456/redmi_pad_se_xun_linux.git shaka-source
+          git clone --depth=1 --filter=blob:none --sparse --branch xun-bringup-fixes https://github.com/shaka456/redmi_pad_se_xun_linux.git shaka-source
           git -C shaka-source checkout --detach "$SOURCE_REF"
           git -C shaka-source sparse-checkout set build/firmware
           test "$(git -C shaka-source rev-parse HEAD)" = "$SOURCE_REF"
           FILE_COUNT="$(find shaka-source/build/firmware -type f | wc -l | tr -d ' ')"
-          BYTE_COUNT="$(du -sb shaka-source/build/firmware | cut -f1)"
+          BYTE_COUNT="$(find shaka-source/build/firmware -type f -printf "%s\n" | awk '{ total += $1 } END { print total+0 }')"
           echo "Source files: $FILE_COUNT; bytes: $BYTE_COUNT"
           test "$FILE_COUNT" -eq 144
           test "$BYTE_COUNT" -eq 34793786
