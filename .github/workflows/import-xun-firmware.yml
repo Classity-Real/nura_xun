@@ -1,0 +1,57 @@
+name: Import xun firmware
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  import-firmware:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out nura_xun
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: true
+
+      - name: Copy firmware from Shaka456
+        shell: bash
+        run: |
+          set -euo pipefail
+          SOURCE_REF="88b661c756a75bdcab5eae243bcf59c05ad02bd1"
+          git clone --depth=1 --filter=blob:none --branch xun-bringup-fixes https://github.com/shaka456/redmi_pad_se_xun_linux.git shaka-source
+          git -C shaka-source checkout --detach "$SOURCE_REF"
+          git -C shaka-source sparse-checkout set build/firmware
+          test "$(git -C shaka-source rev-parse HEAD)" = "$SOURCE_REF"
+          FILE_COUNT="$(find shaka-source/build/firmware -type f | wc -l | tr -d ' ')"
+          BYTE_COUNT="$(du -sb shaka-source/build/firmware | cut -f1)"
+          echo "Source files: $FILE_COUNT; bytes: $BYTE_COUNT"
+          test "$FILE_COUNT" -eq 144
+          test "$BYTE_COUNT" -eq 34793786
+          mkdir -p build/firmware
+          cp -a shaka-source/build/firmware/. build/firmware/
+
+      - name: Verify copied firmware
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s build/firmware/focaltech_ts_fw_boe_ft8203.bin
+          test -s build/firmware/focaltech_ts_fw_huaxing_ft8203.bin
+          test -s build/firmware/qcom/sm6225/xiaomi/xun/adsp.b24
+          test -s build/firmware/qcom/sm6225/xiaomi/xun/wlanmdsp.mbn
+          test "$(find build/firmware -type f | wc -l | tr -d ' ')" -eq 144
+
+      - name: Commit firmware files
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add build/firmware
+          if git diff --cached --quiet; then
+            echo "Firmware already present."
+            exit 0
+          fi
+          git commit -m "Import xun firmware from Shaka456 bring-up tree"
+          git push origin HEAD:main
