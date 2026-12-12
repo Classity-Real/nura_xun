@@ -164,7 +164,7 @@ jobs:
           test -s build/firmware/qcom/a610_zap.b01
           test -s build/firmware/qcom/a610_zap.b02
           test -s build/firmware/qcom/a630_sqe.fw
-          find build/firmware -type f -printf '%P %s bytes\\n' | sort
+          find build/firmware -type f -printf '%P %s bytes\n' | sort
           rm -rf build/work/rom
           df -h /
 
