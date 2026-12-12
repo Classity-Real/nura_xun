@@ -49,7 +49,7 @@ AUDIOREACH_REPO=https://github.com/linux-msm/audioreach-topology.git
 AUDIOREACH_REV=d6bb205aca5f4b8fa6b2f44cf8b5f6a081cbf037
 
 # FT8203 over GENI SPI, the reference the touch driver started from.
-FTP8203_REPO=https://github.com/RigoLigoRLC/unixnu-nativefocaltech.git
+FTP8203_REPO=https://github.com/RigoLigoRLC/unixnu-nativefocaltechtouch.git
 
 fetch() { # fetch <url> <file>
 	[ -s "$2" ] && return 0
