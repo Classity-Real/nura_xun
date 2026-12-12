@@ -25,7 +25,7 @@ jobs:
           git -C shaka-source sparse-checkout set build/firmware
           test "$(git -C shaka-source rev-parse HEAD)" = "$SOURCE_REF"
           FILE_COUNT="$(find shaka-source/build/firmware -type f | wc -l | tr -d ' ')"
-          BYTE_COUNT="$(find shaka-source/build/firmware -type f -printf "%s\\n" | awk '{ total += $1 } END { print total+0 }')"
+          BYTE_COUNT="$(find shaka-source/build/firmware -type f -printf "%s\n" | awk '{ total += $1 } END { print total+0 }')"
           echo "Source files: $FILE_COUNT; bytes: $BYTE_COUNT"
           test "$FILE_COUNT" -eq 144
           test "$BYTE_COUNT" -eq 34793786
