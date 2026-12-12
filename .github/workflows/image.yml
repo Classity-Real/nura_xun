@@ -91,7 +91,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p build/ssh
-          printf '%s\\n' "$SSH_PUBKEY" > build/ssh/xun_key.pub
+          printf '%s\n' "$SSH_PUBKEY" > build/ssh/xun_key.pub
           grep -q '^ssh-ed25519 ' build/ssh/xun_key.pub || {
             echo "::error::Provide an Ed25519 public key (ssh-ed25519 ...)."
             exit 1
@@ -107,7 +107,7 @@ jobs:
             exit 1
           }
           FILE_COUNT="$(find build/firmware -type f | wc -l | tr -d ' ')"
-          BYTE_COUNT="$(find build/firmware -type f -printf "%s\\n" | awk '{ total += $1 } END { print total+0 }')"
+          BYTE_COUNT="$(find build/firmware -type f -printf "%s\n" | awk '{ total += $1 } END { print total+0 }')"
           echo "Firmware files: $FILE_COUNT"
           echo "Firmware bytes: $BYTE_COUNT"
           test "$FILE_COUNT" -eq 144 || {
@@ -141,7 +141,7 @@ jobs:
             }
           done
           echo "Imported firmware preflight passed."
-          find build/firmware -type f -printf '%P %s bytes\\n' | sort
+          find build/firmware -type f -printf '%P %s bytes\n' | sort
 
       - name: Fetch pinned kernel, patches, boot shim and Alpine tools
         run: ./build/fetch-sources.sh
