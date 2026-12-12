@@ -157,7 +157,14 @@ jobs:
           test -s build/firmware/qcom/sm6225/xiaomi/xun/wlanmdsp.mbn
           test -s build/firmware/qca/crbtfw13.tlv
           test -s build/firmware/qca/crnv13.bin
-          find build/firmware -type f -printf '%P %s bytes\n' | sort
+          test -s build/firmware/focaltech_ts_fw_boe_ft8203.bin
+          test -s build/firmware/focaltech_ts_fw_huaxing_ft8203.bin
+          test -s build/firmware/qcom/a610_zap.mdt
+          test -s build/firmware/qcom/a610_zap.b00
+          test -s build/firmware/qcom/a610_zap.b01
+          test -s build/firmware/qcom/a610_zap.b02
+          test -s build/firmware/qcom/a630_sqe.fw
+          find build/firmware -type f -printf '%P %s bytes\\n' | sort
           rm -rf build/work/rom
           df -h /
 
