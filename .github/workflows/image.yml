@@ -21,7 +21,7 @@ concurrency:
 
 jobs:
   image:
-    runs-on: ubuntu-latest
+    runs-on: namespace-profile-workshop
     timeout-minutes: 340
     env:
       KERNEL_URL: https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-7.2.1.tar.xz
@@ -91,7 +91,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p build/ssh
-          printf '%s\n' "$SSH_PUBKEY" > build/ssh/xun_key.pub
+          printf '%s\\n' "$SSH_PUBKEY" > build/ssh/xun_key.pub
           grep -q '^ssh-ed25519 ' build/ssh/xun_key.pub || {
             echo "::error::Provide an Ed25519 public key (ssh-ed25519 ...)."
             exit 1
@@ -193,11 +193,23 @@ jobs:
           sha256sum build/out/boot-xun.img build/out/xun-install.img.sparse.xz
           ls -lh build/out/boot-xun.img build/out/xun-install.img.sparse.xz build/out/FLASH-INSTRUCTIONS.txt
 
-      - name: Upload install images
+      - name: Upload install images to GitHub Actions
         uses: actions/upload-artifact@v4
         with:
           name: xun-imagens
           retention-days: 2
+          if-no-files-found: error
+          path: |
+            build/out/boot-xun.img
+            build/out/xun-install.img.sparse.xz
+            build/out/FLASH-INSTRUCTIONS.txt
+
+      - name: Upload install images to Namespace storage
+        uses: namespace-actions/upload-artifact@v1
+        with:
+          name: xun-imagens-namespace
+          retention-days: 2
+          compression-level: 0
           if-no-files-found: error
           path: |
             build/out/boot-xun.img
