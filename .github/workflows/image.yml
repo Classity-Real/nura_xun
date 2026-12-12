@@ -1,24 +1,12 @@
-# Build a complete xun install image from the official Xiaomi fastboot ROM.
+# Build a complete xun install image using firmware already present in the repository.
 #
-# Run: Actions > "xun install image" > Run workflow.
-# Use the exact same HyperOS fastboot ROM version as the tablet.
-#
-# The artifact contains proprietary Xiaomi firmware extracted from that ROM.
-# Keep artifact retention short and do not publish/share it publicly.
+# First run Actions > "Import xun firmware" once. Then run "xun install image".
+# The firmware is pinned to Shaka456's xun-bringup-fixes source revision.
 name: xun install image
 
 on:
   workflow_dispatch:
     inputs:
-      rom_url:
-        description: "HTTPS URL of the official xun fastboot ROM (.tgz), matching the tablet's HyperOS version"
-        required: true
-        type: string
-      rom_sha256:
-        description: "Optional SHA-256 of the downloaded .tgz (64 hex characters)"
-        required: false
-        default: ""
-        type: string
       ssh_pubkey:
         description: "SSH public key (contents of ~/.ssh/id_ed25519.pub)"
         required: true
@@ -44,7 +32,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      # The kernel tree, ROM and rootfs need substantially more than the
+      # The kernel tree and rootfs need substantially more than the
       # default free space on a hosted runner.
       - name: Free runner disk space
         run: |
@@ -71,7 +59,6 @@ jobs:
         run: |
           set -euo pipefail
           required=(
-            build/firmware-from-rom.sh
             build/fetch-sources.sh
             build/mktplg.sh
             build/build-xun.sh
@@ -111,62 +98,50 @@ jobs:
           }
           ssh-keygen -l -f build/ssh/xun_key.pub
 
-      - name: Download and verify official fastboot ROM
-        env:
-          ROM_URL: ${{ inputs.rom_url }}
-          ROM_SHA256: ${{ inputs.rom_sha256 }}
+      - name: Verify imported xun firmware
+        shell: bash
         run: |
           set -euo pipefail
-          case "$ROM_URL" in
-            https://*) ;;
-            *) echo "::error::ROM URL must use HTTPS."; exit 1 ;;
-          esac
-          mkdir -p build/work/rom/images
-          curl --fail --location --retry 3 --retry-all-errors \
-            --output build/work/rom/fastboot.tgz "$ROM_URL"
-          if [ -n "$ROM_SHA256" ]; then
-            [[ "$ROM_SHA256" =~ ^[[:xdigit:]]{64}$ ]] || {
-              echo "::error::ROM SHA-256 must contain exactly 64 hexadecimal characters."
-              exit 1
-            }
-            echo "$ROM_SHA256  build/work/rom/fastboot.tgz" | sha256sum --check
-          else
-            echo "No checksum supplied; recording the downloaded ROM hash:"
-            sha256sum build/work/rom/fastboot.tgz
-          fi
-          tar -tzf build/work/rom/fastboot.tgz | grep -E '(^|/)images/(NON-HLOS.bin|BTFM.bin|super.img)$'
-          tar -xzf build/work/rom/fastboot.tgz \
-            -C build/work/rom/images --strip-components=2 --wildcards \
-            '*/images/NON-HLOS.bin' '*/images/BTFM.bin' '*/images/super.img'
-          for file in NON-HLOS.bin BTFM.bin super.img; do
-            test -s "build/work/rom/images/$file" || {
-              echo "::error::ROM is missing images/$file (is this the official xun fastboot ROM?)"
+          test -d build/firmware || {
+            echo "::error::build/firmware is missing. Run the 'Import xun firmware' workflow first."
+            exit 1
+          }
+          FILE_COUNT="$(find build/firmware -type f | wc -l | tr -d ' ')"
+          BYTE_COUNT="$(find build/firmware -type f -printf "%s\\n" | awk '{ total += $1 } END { print total+0 }')"
+          echo "Firmware files: $FILE_COUNT"
+          echo "Firmware bytes: $BYTE_COUNT"
+          test "$FILE_COUNT" -eq 144 || {
+            echo "::error::Expected 144 firmware files; found $FILE_COUNT."
+            exit 1
+          }
+          test "$BYTE_COUNT" -eq 34793786 || {
+            echo "::error::Firmware byte count does not match the pinned source tree."
+            exit 1
+          }
+          required=(
+            qcom/sm6225/xiaomi/xun/adsp.mdt
+            qcom/sm6225/xiaomi/xun/adsp.b24
+            qcom/sm6225/xiaomi/xun/modem.mdt
+            qcom/sm6225/xiaomi/xun/wlanmdsp.mbn
+            qca/crbtfw13.tlv
+            qca/crnv13.bin
+            focaltech_ts_fw_boe_ft8203.bin
+            focaltech_ts_fw_huaxing_ft8203.bin
+            qcom/a610_zap.mdt
+            qcom/a610_zap.b00
+            qcom/a610_zap.b01
+            qcom/a610_zap.b02
+            qcom/a630_sqe.fw
+            qcom/sm4250/SM6225-Xun-tplg.bin
+          )
+          for file in "${required[@]}"; do
+            test -s "build/firmware/$file" || {
+              echo "::error::Missing required firmware: $file"
               exit 1
             }
           done
-
-      - name: Extract xun firmware from ROM
-        run: |
-          set -euo pipefail
-          docker run --rm --platform linux/amd64 \
-            -v "$PWD/build:/build" alpine:3.24 \
-            sh /build/firmware-from-rom.sh /build/work/rom/images
-          sudo chown -R "$(id -u):$(id -g)" build/firmware
-          test -s build/firmware/qcom/sm6225/xiaomi/xun/adsp.mdt
-          test -s build/firmware/qcom/sm6225/xiaomi/xun/modem.mdt
-          test -s build/firmware/qcom/sm6225/xiaomi/xun/wlanmdsp.mbn
-          test -s build/firmware/qca/crbtfw13.tlv
-          test -s build/firmware/qca/crnv13.bin
-          test -s build/firmware/focaltech_ts_fw_boe_ft8203.bin
-          test -s build/firmware/focaltech_ts_fw_huaxing_ft8203.bin
-          test -s build/firmware/qcom/a610_zap.mdt
-          test -s build/firmware/qcom/a610_zap.b00
-          test -s build/firmware/qcom/a610_zap.b01
-          test -s build/firmware/qcom/a610_zap.b02
-          test -s build/firmware/qcom/a630_sqe.fw
-          find build/firmware -type f -printf '%P %s bytes\n' | sort
-          rm -rf build/work/rom
-          df -h /
+          echo "Imported firmware preflight passed."
+          find build/firmware -type f -printf '%P %s bytes\\n' | sort
 
       - name: Fetch pinned kernel, patches, boot shim and Alpine tools
         run: ./build/fetch-sources.sh
@@ -211,9 +186,9 @@ jobs:
             anything important first. This is not an Android-preserving
             dual-boot install: Android may need its userdata restored/recreated.
           - boot_b is the Linux slot; boot_a is not flashed by these commands.
-          - Use the official fastboot ROM to restore the stock system if needed.
-          - The ROM must match the HyperOS version on this tablet.
-          - The image contains proprietary firmware extracted from that ROM.
+          - This build uses the firmware already committed under build/firmware.
+          - Firmware source: shaka456/redmi_pad_se_xun_linux at 88b661c756a75bdcab5eae243bcf59c05ad02bd1.
+          - This image contains device firmware; do not redistribute it without checking the applicable rights.
           EOF
           sha256sum build/out/boot-xun.img build/out/xun-install.img.sparse.xz
           ls -lh build/out/boot-xun.img build/out/xun-install.img.sparse.xz build/out/FLASH-INSTRUCTIONS.txt
