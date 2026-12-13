@@ -587,14 +587,14 @@
 		interrupts = <80 IRQ_TYPE_EDGE_FALLING>;
 		reset-gpios = <&tlmm 86 GPIO_ACTIVE_LOW>;
 		/*
-		 * The controller reports in its own portrait grid while the
-		 * panel is mounted upside down (panel_orientation=upside_down),
-		 * so both axes have to be flipped to match what is on screen.
+		 * The controller's raw grid already lines up with the panel
+		 * (0,0 at the physical top-left, increasing right/down), so
+		 * no axis flip is needed here. Confirmed on-device via the
+		 * driver's invert_x/invert_y/last_raw sysfs knobs: raw X rose
+		 * left->right and raw Y rose top->bottom with both flips off.
 		 * The driver reports native 1200x1920 panel pixels and leaves
 		 * landscape rotation to the compositor.
 		 */
-		touchscreen-inverted-x;
-		touchscreen-inverted-y;
 		firmware-name = "focaltech_ts_fw_boe_ft8203.bin";
 		pinctrl-names = "default";
 		pinctrl-0 = <&ts_int_active &ts_reset_active>;
