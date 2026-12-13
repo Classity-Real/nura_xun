@@ -86,19 +86,38 @@ git -C "$DL/audioreach-topology" checkout -q "$AUDIOREACH_REV"
 	git clone "$FTP8203_REPO" "$DL/ft8203-reference"
 
 # --- Alpine bits the rootfs needs ----------------------------------------
-# busybox-static for the kernel initramfs, apk-tools-static to build a rootfs
-# on a non-Alpine host, and the Alpine minirootfs itself.
-alpine_pkg() { # alpine_pkg <name>  -> the .apk file name on the mirror
-	curl -s "$ALPINE_URL/main/x86_64/" | grep -o "$1-[0-9][^\"]*\.apk" | head -n1
+# busybox-static goes into the kernel initramfs and must be aarch64 (the
+# tablet is SM6225). An x86_64 busybox here produces "No working init found"
+# on device because the kernel cannot exec the shebang interpreter.
+# apk-tools-static runs on the build host and stays x86_64.
+alpine_pkg() { # alpine_pkg <arch> <name>  -> the .apk file name on the mirror
+	curl -s "$ALPINE_URL/main/$1/" | grep -o "$2-[0-9][^\"]*\.apk" | head -n1
 }
 
-if [ ! -x "$ROOT/tools/bin/busybox.static" ]; then
-	pkg=$(alpine_pkg busybox-static)
-	fetch "$ALPINE_URL/main/x86_64/$pkg" "$ROOT/tools/busybox-static.apk"
+need_busybox=1
+if [ -x "$ROOT/tools/bin/busybox.static" ]; then
+	# Reject a previously cached host-arch binary so the next build actually
+	# picks up the aarch64 one after this fix lands.
+	if file "$ROOT/tools/bin/busybox.static" 2>/dev/null | grep -Eq 'ARM aarch64|ARM64|AArch64'; then
+		need_busybox=0
+	else
+		echo "replacing non-aarch64 busybox.static (wrong arch for initramfs)"
+		rm -f "$ROOT/tools/bin/busybox.static" "$ROOT/tools/busybox-static.apk"
+	fi
+fi
+if [ "$need_busybox" = 1 ]; then
+	pkg=$(alpine_pkg aarch64 busybox-static)
+	[ -n "$pkg" ] || { echo "could not find aarch64 busybox-static on $ALPINE_URL" >&2; exit 1; }
+	fetch "$ALPINE_URL/main/aarch64/$pkg" "$ROOT/tools/busybox-static.apk"
 	tar -xzf "$ROOT/tools/busybox-static.apk" -C "$ROOT/tools" bin/busybox.static
 	chmod 755 "$ROOT/tools/bin/busybox.static"
+	file "$ROOT/tools/bin/busybox.static" | grep -Eq 'ARM aarch64|ARM64|AArch64' || {
+		echo "busybox.static is not aarch64 after extract" >&2
+		file "$ROOT/tools/bin/busybox.static" >&2
+		exit 1
+	}
 fi
-fetch "$ALPINE_URL/main/x86_64/$(alpine_pkg apk-tools-static)" \
+fetch "$ALPINE_URL/main/x86_64/$(alpine_pkg x86_64 apk-tools-static)" \
 	"$ROOT/rootfs-work/apk-tools.apk"
 if [ ! -s "$ROOT/rootfs-work/mini.tar.gz" ]; then
 	mini=$(curl -s "$ALPINE_URL/releases/aarch64/latest-releases.yaml" |
