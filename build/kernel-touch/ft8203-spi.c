@@ -28,7 +28,7 @@
 #define FT8203_FRAME_BYTES		90
 #define FT8203_CHUNK			4096
 
-/* The controller reports in a 1600x2560 grid, the panel is 1200x1920 */
+/* The controller reports on a 1536x2400 grid, the panel is 1200x1920 */
 #define FT8203_RAW_WIDTH		1536
 #define FT8203_RAW_HEIGHT		2400
 
@@ -265,7 +265,7 @@ static int ft8203_upload(struct ft8203 *ts, const u8 *fw, size_t size)
 static int ft8203_load_firmware(struct ft8203 *ts)
 {
 	const struct firmware *fw = NULL;
-	const char *name;
+	const char *name = NULL;
 	int ret, i;
 
 	if (!device_property_read_string(&ts->spi->dev, "firmware-name", &name))
