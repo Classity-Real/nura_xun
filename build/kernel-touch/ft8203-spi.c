@@ -190,7 +190,7 @@ static int ft8203_upload(struct ft8203 *ts, const u8 *fw, size_t size)
 	size_t length;
 	u16 expected, device;
 	int ret;
-	unsigned int attempt, i;
+	unsigned int attempt;
 
 	if (size < 0x104)
 		return -EINVAL;
@@ -596,10 +596,10 @@ static irqreturn_t ft8203_irq(int irq, void *dev_id)
 
 /* Runtime calibration knobs. The tablet is a one-off unit with no way to
  * inspect its panel wiring from the host, so the two axis flips and the raw
- * controller grid can be changed while running:
+ * controller grid can be changed while running (ft8203-cal wraps this):
  *
- *   cat  /sys/bus/spi/devices/*/last_raw     # last raw point from a tap
- *   echo 1 > .../invert_x                    # flip that axis
+ *   cat  <spi-device>/last_raw      last raw point from a tap
+ *   echo 1 > <spi-device>/invert_x  flip that axis
  *
  * Whatever works can then be committed to the DT and the defaults here.
  */
