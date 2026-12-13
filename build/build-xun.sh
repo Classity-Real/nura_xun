@@ -39,6 +39,22 @@ if [ ! -e "$WORK/.patched" ]; then
 	touch "$WORK/.patched"
 fi
 
+# The e127de2a CCI patch adds the camera I2C sub-buses but leaves them
+# unlabeled; our camera nodes (and the cci_i2c0/cci_i2c1 references in
+# kernel-dts/sm6225-xiaomi-xun.dts) need those labels to exist, or the DTB
+# build fails with "Label or path cci_i2c0 not found" / "cci_i2c1 not found".
+CCI_DTSI=$SRC/arch/arm64/boot/dts/qcom/sm6225.dtsi
+if ! grep -q 'cci_i2c0:' "$CCI_DTSI"; then
+	sed -i \
+		-e 's/^\([[:blank:]]*\)i2c-bus@0 {/\1cci_i2c0: i2c-bus@0 {/' \
+		-e 's/^\([[:blank:]]*\)i2c-bus@1 {/\1cci_i2c1: i2c-bus@1 {/' \
+		"$CCI_DTSI"
+	grep -q 'cci_i2c0:' "$CCI_DTSI" && grep -q 'cci_i2c1:' "$CCI_DTSI" || {
+		echo "failed to label CCI I2C buses in $CCI_DTSI" >&2
+		exit 1
+	}
+fi
+
 # Powering off has to tell the PMIC PON to shut down; otherwise releasing
 # PS_HOLD resets the SoC and a shutdown comes back up as a reboot.
 if ! grep -q qcom_pon_power_off_prepare "$SRC/drivers/power/reset/qcom-pon.c"; then
