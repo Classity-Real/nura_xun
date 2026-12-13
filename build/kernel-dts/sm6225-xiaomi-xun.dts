@@ -1,2 +1,196 @@
 // SPDX-License-Identifier: GPL-2.0-only
-/* PLACEHOLDER_WILL_FAIL - use artifacts */
+/*
+ * Xiaomi Redmi Pad SE 11" (xun), SM6225 "Khaje".
+ *
+ * Layout follows the Redmi Note 12 4G (tapas) board file, which shares the
+ * SoC, PMIC and most of the board with xun. The differences come from the
+ * stock xun device tree (docs/reference/xun-merged.dts) and from the live
+ * device: eMMC instead of UFS, the FT8203 touch controller on SPI, the M84
+ * panel family, and the WCN3990 Wi-Fi/BT combo.
+ *
+ * The bootloader does not see this DTB (the shim passes it), so the memory
+ * node is the layout ABL reports for the 6 GB unit.
+ */
+/dts-v1/;
+#include "sm6225.dtsi"
+#include "pm6125.dtsi"
+#include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/interrupt-controller/irq.h>
+#include <dt-bindings/input/linux-event-codes.h>
+#include <dt-bindings/soc/qcom,gpr.h>
+#include <dt-bindings/sound/qcom,q6afe.h>
+#include <dt-bindings/sound/qcom,q6dsp-lpass-ports.h>
+
+/delete-node/ &{/memory@80000000};
+
+/ {
+	model = "Xiaomi Redmi Pad SE";
+	compatible = "xiaomi,xun", "qcom,sm6225";
+	chassis-type = "tablet";
+
+	qcom,msm-id = <0x206 0x10000>;
+	qcom,board-id = <0x20022 0x00>;
+	qcom,pmic-id = <0x2d 0x00 0x00 0x00>;
+
+	aliases {
+		serial0 = &uart3;
+	};
+
+	/* ABL "RAM Partitions": 2 GB rank 0 + 4 GB rank 1 */
+	memory@40000000 {
+		device_type = "memory";
+		reg = <0x0 0x40000000 0x0 0x3cc00000>,
+		      <0x0 0x80000000 0x0 0x40000000>,
+		      <0x0 0xc0000000 0x1 0x00000000>;
+	};
+
+	chosen {
+		#address-cells = <2>;
+		#size-cells = <2>;
+		ranges;
+		stdout-path = "framebuffer0";
+		/*
+		 * The panel is mounted upside down in the tablet shell; the
+		 * kernel cmdline given by the shim comes from here.
+		 */
+		bootargs = "console=tty0 consoleblank=0 loglevel=7 printk.devkmsg=on log_buf_len=2M clk_ignore_unused pd_ignore_unused fw_devlink=off deferred_probe_timeout=120 rcupdate.rcu_cpu_stall_suppress=1 video=DSI-1:panel_orientation=upside_down";
+
+		/* 1200x1920, 32 bpp: the splash buffer ABL scans out */
+		framebuffer0: framebuffer@5c000000 {
+			compatible = "simple-framebuffer";
+			reg = <0x0 0x5c000000 0x0 (1920 * 1200 * 4)>;
+			width = <1200>;
+			height = <1920>;
+			stride = <(1200 * 4)>;
+			format = "a8r8g8b8";
+			refresh-rate = <90>;
+			panel = <&framebuffer_panel>;
+		};
+	};
+
+	/* 147.4 x 235.8 mm active area (stock qcom,mdss-pan-physical-*-dimension / 10) */
+	framebuffer_panel: framebuffer-panel {
+		width-mm = <147>;
+		height-mm = <236>;
+	};
+
+	gpio-keys {
+		compatible = "gpio-keys";
+		pinctrl-names = "default";
+		pinctrl-0 = <&vol_up_n>;
+
+		key-volume-up {
+			label = "Volume Up";
+			gpios = <&pm6125_gpios 5 GPIO_ACTIVE_LOW>;
+			linux,code = <KEY_VOLUMEUP>;
+			debounce-interval = <15>;
+		};
+
+		/* Stock hall_key: lid/cover switch on TLMM GPIO66 */
+		hall-switch {
+			label = "Hall Switch";
+			gpios = <&tlmm 66 GPIO_ACTIVE_LOW>;
+			linux,input-type = <EV_SW>;
+			linux,code = <SW_LID>;
+			wakeup-source;
+			debounce-interval = <15>;
+		};
+	};
+
+	/* Stock vibrator_gpio: the motor runs while PM6125 GPIO8 is high */
+	vibrator {
+		compatible = "gpio-vibrator";
+		enable-gpios = <&pm6125_gpios 8 GPIO_ACTIVE_HIGH>;
+		pinctrl-0 = <&vib_en_default>;
+		pinctrl-names = "default";
+	};
+};
+
+&xo_board {
+	clock-frequency = <19200000>;
+};
+
+&sleep_clk {
+	clock-frequency = <32764>;
+};
+
+&reserved_memory {
+	ramoops@5d000000 {
+		compatible = "ramoops";
+		reg = <0x0 0x5d000000 0x0 0x200000>;
+		record-size = <0x40000>;
+		pmsg-size = <0x100000>;
+		console-size = <0x80000>;
+		no-map;
+	};
+};
+
+/* The splash scanout depends on the dispcc PLL rates ABL programmed */
+&dispcc {
+	status = "okay";
+};
+
+/* DPU + DSI + the M84 panel */
+&mdss {
+	status = "okay";
+};
+
+&mdss_dsi0 {
+	status = "okay";
+
+	panel: panel@0 {
+		compatible = "xiaomi,m84-35-03-0b";
+		reg = <0>;
+
+		reset-gpios = <&tlmm 82 GPIO_ACTIVE_LOW>;
+
+		pinctrl-0 = <&panel_te_active>;
+		pinctrl-names = "default";
+
+		port {
+			panel_in: endpoint {
+				remote-endpoint = <&mdss_dsi0_out>;
+			};
+		};
+	};
+};
+
+&mdss_dsi0_out {
+	data-lanes = <0 1 2 3>;
+	remote-endpoint = <&panel_in>;
+};
+
+&mdss_dsi0_phy {
+	status = "okay";
+};
+
+&pon_pwrkey {
+	status = "okay";
+};
+
+&pon_resin {
+	linux,code = <KEY_VOLUMEDOWN>;
+	status = "okay";
+};
+
+&pm6125_rtc {
+	allow-set-time;
+	status = "okay";
+};
+
+&pm6125_gpios {
+	vib_en_default: vib-en-default-state {
+		pins = "gpio8";
+		function = "normal";
+		power-source = <0>;
+		output-low;
+	};
+
+	vol_up_n: vol-up-n-state {
+		pins = "gpio5";
+		function = "normal";
+		power-source = <0>;
+		bias-pull-up;
+		input-enable;
+	};
+};
