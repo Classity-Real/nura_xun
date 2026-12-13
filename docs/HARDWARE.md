@@ -106,6 +106,37 @@ declares both Focaltech and Novatek compatibles; the actual chip depends on the
 panel vendor (FT8203 for BOE/Huaxing, NT36532 for Tianma, based on the firmware
 names and stock modules).
 
+### Calibrating the mapping
+
+The driver reports native panel pixels (0..1199 x 0..1919, portrait); the
+compositor owns landscape rotation, so the driver must not rotate by itself.
+Two things are unit-specific and can be wrong:
+
+- which axes are flipped: the panel is mounted upside down
+  (`panel_orientation=upside_down`) while the controller has its own origin;
+- the controller grid (`1536x2400` by default).
+
+Both can be changed while the tablet runs, so the right combination can be
+found by tapping instead of rebuilding:
+
+```sh
+ft8203-cal                  # current state
+ft8203-cal watch            # print every new raw point while tapping
+ft8203-cal x                # flip the x axis
+ft8203-cal y                # flip the y axis
+ft8203-cal grid 1600 2560   # if the controller reports a different grid
+```
+
+Tap the four corners and read `last_raw`: `0 0` should be one corner of the
+controller and `W-1 H-1` the opposite one, which reveals the real grid. Then
+flip whichever axis lands mirrored. Changes apply on the next touch frame and
+last until reboot.
+
+Once the mapping is right, bake it in: keep `touchscreen-inverted-x` /
+`touchscreen-inverted-y` in the `touchscreen@0` node as needed, and adjust
+`FT8203_RAW_WIDTH` / `FT8203_RAW_HEIGHT` in
+`build/kernel-touch/ft8203-spi.c` if the grid is not 1536x2400.
+
 Official source: `MiCode/vendor_qcom_proprietary_display-devicetree` branch
 `xun-t-oss` has `dsi_panel_m84_35_03_0b_fhdp_video.dtsi`,
 `dsi_panel_m84_36_02_0a_fhdp_video.dtsi`, `touchscreen_m84.dtsi` and

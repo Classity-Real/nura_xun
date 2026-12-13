@@ -1,0 +1,85 @@
+#!/bin/sh
+# FT8203 touch calibration helper for the xun tablet.
+#
+# The driver exposes its mapping knobs under the SPI device so the correct
+# orientation can be found by tapping, without rebuilding the kernel:
+#
+#   ft8203-cal               show the current state
+#   ft8203-cal x             toggle x inversion
+#   ft8203-cal y             toggle y inversion
+#   ft8203-cal grid W H      set the controller grid (default 1536 2400)
+#   ft8203-cal raw           print the last raw point once
+#   ft8203-cal watch         print every new raw point as you tap
+#
+# Values are volatile: a reboot restores the DT defaults. Once the correct
+# mapping is known, put the flips in the touchscreen node of the DTS and the
+# grid in FT8203_RAW_WIDTH/FT8203_RAW_HEIGHT in ft8203-spi.c.
+
+DIR=
+for d in /sys/bus/spi/devices/*; do
+	if [ -w "$d/invert_x" ]; then
+		DIR=$d
+	fi
+done
+
+if [ -z "$DIR" ]; then
+	echo "ft8203-cal: no FT8203 SPI device with calibration knobs" >&2
+	exit 1
+fi
+
+toggle() {
+	if [ "$(cat "$DIR/$1")" = "1" ]; then
+		echo 0 >"$DIR/$1"
+	else
+		echo 1 >"$DIR/$1"
+	fi
+}
+
+show() {
+	printf 'invert_x=%s invert_y=%s grid=%sx%s last_raw=%s\n' \
+		"$(cat "$DIR/invert_x")" "$(cat "$DIR/invert_y")" \
+		"$(cat "$DIR/raw_w")" "$(cat "$DIR/raw_h")" \
+		"$(cat "$DIR/last_raw")"
+}
+
+case "$1" in
+"")
+	show
+	;;
+x)
+	toggle invert_x
+	show
+	;;
+y)
+	toggle invert_y
+	show
+	;;
+grid)
+	shift
+	if [ $# -ne 2 ]; then
+		echo "usage: ft8203-cal grid W H" >&2
+		exit 1
+	fi
+	echo "$1" >"$DIR/raw_w"
+	echo "$2" >"$DIR/raw_h"
+	show
+	;;
+raw)
+	cat "$DIR/last_raw"
+	;;
+watch)
+	last=
+	while :; do
+		cur=$(cat "$DIR/last_raw")
+		if [ "$cur" != "$last" ]; then
+			echo "raw: $cur"
+			last=$cur
+		fi
+		sleep 1
+	done
+	;;
+*)
+	echo "usage: ft8203-cal [x|y|grid W H|raw|watch]" >&2
+	exit 1
+	;;
+esac

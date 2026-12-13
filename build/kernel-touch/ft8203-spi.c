@@ -20,9 +20,11 @@
 #include <linux/input.h>
 #include <linux/input/mt.h>
 #include <linux/input/touchscreen.h>
+#include <linux/kstrtox.h>
 #include <linux/module.h>
 #include <linux/pm.h>
 #include <linux/spi/spi.h>
+#include <linux/sysfs.h>
 
 #define FT8203_MAX_TOUCH		10
 #define FT8203_FRAME_BYTES		90
@@ -53,9 +55,19 @@ struct ft8203 {
 	/* True when the armed-gesture IRQ masked the line instead of reading
 	 * the controller, leaving an event in the FIFO to drain on resume. */
 	bool wake_masked;
-	/* Axis transform from DT (invert / swap). Report in native panel
-	 * space (1200x1920); compositor handles landscape vs portrait. */
+	/* Spelled out once at probe from DT (touchscreen-inverted-*); the
+	 * copies below are the ones kept in sync by sysfs. Report native
+	 * panel space (1200x1920); compositor handles landscape vs portrait. */
 	struct touchscreen_properties prop;
+	/* Runtime calibration, seeded from DT at probe. Writable through
+	 * sysfs so the correct mapping can be found on the tablet itself:
+	 * tap a corner, read last_raw and flip the axis that lands wrong. */
+	bool invert_x;
+	bool invert_y;
+	u16 raw_w;
+	u16 raw_h;
+	u16 last_raw_x;
+	u16 last_raw_y;
 	struct drm_panel_follower follower;
 	struct delayed_work follower_work;
 	int follower_tries;
@@ -447,7 +459,8 @@ static bool ft8203_handle_gesture(struct ft8203 *ts)
 	input_report_key(ts->input, KEY_WAKEUP, 0);
 	input_mt_slot(ts->input, 0);
 	input_mt_report_slot_state(ts->input, MT_TOOL_FINGER, true);
-	touchscreen_report_pos(ts->input, &ts->prop, 600, 960, true);
+	input_report_abs(ts->input, ABS_MT_POSITION_X, 600);
+	input_report_abs(ts->input, ABS_MT_POSITION_Y, 960);
 	input_report_key(ts->input, BTN_TOUCH, 1);
 	input_mt_sync_frame(ts->input);
 	input_sync(ts->input);
@@ -501,24 +514,34 @@ static void ft8203_report(struct ft8203 *ts, const u8 *buf)
 
 		x = ((p[0] & 0x0f) << 8) | p[1];
 		y = ((p[2] & 0x0f) << 8) | p[3];
+		/* Keep the untransformed point readable from sysfs while
+		 * calibrating: tap a corner and read last_raw. */
+		ts->last_raw_x = x;
+		ts->last_raw_y = y;
 		/*
-		 * Controller grid is ~1536x2400. Scale into the panel's native
-		 * portrait pixels (1200x1920). Do not bake landscape rotation
-		 * here: INPUT_MT_DIRECT + touchscreen_properties let libinput /
-		 * the compositor follow panel orientation and user rotation.
+		 * Controller grid is ~1536x2400 (overridable at runtime).
+		 * Scale into the panel's native portrait pixels (1200x1920),
+		 * then apply the axis flips. Do not bake landscape rotation
+		 * here: INPUT_MT_DIRECT lets libinput / the compositor follow
+		 * panel orientation and user rotation.
 		 */
-		if (x >= FT8203_RAW_WIDTH || y >= FT8203_RAW_HEIGHT)
+		if (x >= ts->raw_w || y >= ts->raw_h)
 			continue;
 
 		touch = true;
 		input_mt_report_slot_state(input, MT_TOOL_FINGER, true);
-		x = x * 1200 / FT8203_RAW_WIDTH;
-		y = y * 1920 / FT8203_RAW_HEIGHT;
+		x = (u32)x * 1200 / ts->raw_w;
+		y = (u32)y * 1920 / ts->raw_h;
 		if (x > 1199)
 			x = 1199;
 		if (y > 1919)
 			y = 1919;
-		touchscreen_report_pos(input, &ts->prop, x, y, true);
+		if (ts->invert_x)
+			x = 1199 - x;
+		if (ts->invert_y)
+			y = 1919 - y;
+		input_report_abs(input, ABS_MT_POSITION_X, x);
+		input_report_abs(input, ABS_MT_POSITION_Y, y);
 	}
 
 	input_report_key(input, BTN_TOUCH, touch);
@@ -569,6 +592,147 @@ static irqreturn_t ft8203_irq(int irq, void *dev_id)
 
 	ft8203_report(ts, buf);
 	return IRQ_HANDLED;
+}
+
+/* Runtime calibration knobs. The tablet is a one-off unit with no way to
+ * inspect its panel wiring from the host, so the two axis flips and the raw
+ * controller grid can be changed while running:
+ *
+ *   cat  /sys/bus/spi/devices/*/last_raw     # last raw point from a tap
+ *   echo 1 > .../invert_x                    # flip that axis
+ *
+ * Whatever works can then be committed to the DT and the defaults here.
+ */
+static ssize_t invert_x_show(struct device *dev,
+			     struct device_attribute *attr, char *buf)
+{
+	struct ft8203 *ts = spi_get_drvdata(to_spi_device(dev));
+
+	return sysfs_emit(buf, "%d\n", ts->invert_x);
+}
+
+static ssize_t invert_x_store(struct device *dev,
+			      struct device_attribute *attr, const char *buf,
+			      size_t count)
+{
+	struct ft8203 *ts = spi_get_drvdata(to_spi_device(dev));
+	bool value;
+	int ret;
+
+	ret = kstrtobool(buf, &value);
+	if (ret)
+		return ret;
+
+	ts->invert_x = value;
+	return count;
+}
+
+static ssize_t invert_y_show(struct device *dev,
+			     struct device_attribute *attr, char *buf)
+{
+	struct ft8203 *ts = spi_get_drvdata(to_spi_device(dev));
+
+	return sysfs_emit(buf, "%d\n", ts->invert_y);
+}
+
+static ssize_t invert_y_store(struct device *dev,
+			      struct device_attribute *attr, const char *buf,
+			      size_t count)
+{
+	struct ft8203 *ts = spi_get_drvdata(to_spi_device(dev));
+	bool value;
+	int ret;
+
+	ret = kstrtobool(buf, &value);
+	if (ret)
+		return ret;
+
+	ts->invert_y = value;
+	return count;
+}
+
+static ssize_t raw_w_show(struct device *dev, struct device_attribute *attr,
+			  char *buf)
+{
+	struct ft8203 *ts = spi_get_drvdata(to_spi_device(dev));
+
+	return sysfs_emit(buf, "%u\n", ts->raw_w);
+}
+
+static ssize_t raw_w_store(struct device *dev, struct device_attribute *attr,
+			   const char *buf, size_t count)
+{
+	struct ft8203 *ts = spi_get_drvdata(to_spi_device(dev));
+	u16 value;
+	int ret;
+
+	ret = kstrtou16(buf, 0, &value);
+	if (ret)
+		return ret;
+	if (value < 100 || value > 8192)
+		return -EINVAL;
+
+	ts->raw_w = value;
+	return count;
+}
+
+static ssize_t raw_h_show(struct device *dev, struct device_attribute *attr,
+			  char *buf)
+{
+	struct ft8203 *ts = spi_get_drvdata(to_spi_device(dev));
+
+	return sysfs_emit(buf, "%u\n", ts->raw_h);
+}
+
+static ssize_t raw_h_store(struct device *dev, struct device_attribute *attr,
+			   const char *buf, size_t count)
+{
+	struct ft8203 *ts = spi_get_drvdata(to_spi_device(dev));
+	u16 value;
+	int ret;
+
+	ret = kstrtou16(buf, 0, &value);
+	if (ret)
+		return ret;
+	if (value < 100 || value > 8192)
+		return -EINVAL;
+
+	ts->raw_h = value;
+	return count;
+}
+
+static ssize_t last_raw_show(struct device *dev,
+			     struct device_attribute *attr, char *buf)
+{
+	struct ft8203 *ts = spi_get_drvdata(to_spi_device(dev));
+
+	return sysfs_emit(buf, "%u %u\n", ts->last_raw_x, ts->last_raw_y);
+}
+
+static DEVICE_ATTR_RW(invert_x);
+static DEVICE_ATTR_RW(invert_y);
+static DEVICE_ATTR_RW(raw_w);
+static DEVICE_ATTR_RW(raw_h);
+static DEVICE_ATTR_RO(last_raw);
+
+static struct attribute *ft8203_attrs[] = {
+	&dev_attr_invert_x.attr,
+	&dev_attr_invert_y.attr,
+	&dev_attr_raw_w.attr,
+	&dev_attr_raw_h.attr,
+	&dev_attr_last_raw.attr,
+	NULL,
+};
+
+static const struct attribute_group ft8203_attr_group = {
+	.attrs = ft8203_attrs,
+};
+
+static void ft8203_remove_sysfs(void *data)
+{
+	struct spi_device *spi = data;
+
+	sysfs_remove_group(&spi->dev.kobj, &ft8203_attr_group);
 }
 
 static int ft8203_probe(struct spi_device *spi)
@@ -634,6 +798,18 @@ static int ft8203_probe(struct spi_device *spi)
 	/* Apply touchscreen-inverted-* / swapped-x-y from DT so portrait and
 	 * landscape both track the panel without a driver-side rotation matrix. */
 	touchscreen_parse_properties(input, true, &ts->prop);
+	ts->invert_x = ts->prop.invert_x;
+	ts->invert_y = ts->prop.invert_y;
+	ts->raw_w = FT8203_RAW_WIDTH;
+	ts->raw_h = FT8203_RAW_HEIGHT;
+
+	ret = sysfs_create_group(&spi->dev.kobj, &ft8203_attr_group);
+	if (ret)
+		return dev_err_probe(&spi->dev, ret,
+				     "failed to create calibration knobs\n");
+	ret = devm_add_action_or_reset(&spi->dev, ft8203_remove_sysfs, spi);
+	if (ret)
+		return ret;
 
 	ret = input_mt_init_slots(input, FT8203_MAX_TOUCH,
 				  INPUT_MT_DIRECT | INPUT_MT_DROP_UNUSED);
