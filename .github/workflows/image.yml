@@ -7,9 +7,18 @@ name: xun install image
 on:
   workflow_dispatch:
     inputs:
-      ssh_pubkey:
-        description: "SSH public key (contents of ~/.ssh/id_ed25519.pub)"
+      target:
+        description: "What to build"
         required: true
+        type: choice
+        default: both
+        options:
+          - both
+          - boot
+          - userdata
+      ssh_pubkey:
+        description: "SSH public key (contents of ~/.ssh/id_ed25519.pub) - required unless target is 'boot'"
+        required: false
         type: string
 
 permissions:
@@ -86,10 +95,15 @@ jobs:
           echo "Repository preflight passed."
 
       - name: Validate SSH public key
+        if: inputs.target != 'boot'
         env:
           SSH_PUBKEY: ${{ inputs.ssh_pubkey }}
         run: |
           set -euo pipefail
+          [ -n "$SSH_PUBKEY" ] || {
+            echo "::error::ssh_pubkey is required when target is '${{ inputs.target }}' (it's baked into the userdata image's authorized_keys)."
+            exit 1
+          }
           mkdir -p build/ssh
           printf '%s\n' "$SSH_PUBKEY" > build/ssh/xun_key.pub
           grep -q '^ssh-ed25519 ' build/ssh/xun_key.pub || {
@@ -150,15 +164,20 @@ jobs:
         run: ./build/mktplg.sh
 
       - name: Build kernel, xun device tree and boot image
+        if: inputs.target != 'userdata'
         run: ./build/build-xun.sh
 
       - name: Build xun ADSP sensor package
+        if: inputs.target != 'boot'
         run: ./build/sensors/build-hexagonrpcd.sh
 
       - name: Build Alpine 3.24 + GNOME userdata image
+        if: inputs.target != 'boot'
         run: |
           set -euo pipefail
-          # The kernel tree is no longer needed; free space before building rootfs.
+          # The kernel tree is no longer needed (if it was even built); free
+          # space before building rootfs. Harmless no-op when target=userdata
+          # skipped the kernel build, since these paths won't exist yet.
           rm -rf build/src build/work/kernel-out
           ./build/make-install-image.sh
           xz -T0 -6 build/out/xun-install.img.sparse
@@ -166,52 +185,92 @@ jobs:
       - name: Validate images and write flash instructions
         run: |
           set -euo pipefail
-          test -s build/out/boot-xun.img
-          test -s build/out/xun-install.img.sparse.xz
-          cat > build/out/FLASH-INSTRUCTIONS.txt <<'EOF'
-          Redmi Pad SE (xun) — Linux install image
+          TARGET="${{ inputs.target }}"
+          [ "$TARGET" = userdata ] || test -s build/out/boot-xun.img
+          [ "$TARGET" = boot ] || test -s build/out/xun-install.img.sparse.xz
 
-          1. Extract xun-install.img.sparse.xz with 7-Zip to obtain
-             xun-install.img.sparse.
-          2. Boot the tablet into fastboot and connect it to the PC.
-          3. Run:
+          {
+            echo "Redmi Pad SE (xun) — Linux install image (target: $TARGET)"
+            echo
+            if [ "$TARGET" != userdata ]; then
+              echo "boot-xun.img is included in this build."
+            else
+              echo "boot-xun.img was NOT built this run (target=userdata) -- reuse a"
+              echo "previously built one, it doesn't need to match this run."
+            fi
+            if [ "$TARGET" != boot ]; then
+              echo "xun-install.img.sparse.xz is included in this build."
+              echo "Extract it with 7-Zip to obtain xun-install.img.sparse."
+            else
+              echo "xun-install.img.sparse.xz was NOT built this run (target=boot) --"
+              echo "reuse a previously built one, it doesn't need to match this run."
+            fi
+            echo
+            echo "Boot the tablet into fastboot, connect it to the PC, then run"
+            echo "whichever of these apply to what you have:"
+            echo
+            [ "$TARGET" = userdata ] || echo "   fastboot flash boot_b boot-xun.img"
+            [ "$TARGET" = boot ] || echo "   fastboot flash userdata xun-install.img.sparse"
+            echo "   fastboot --set-active=b"
+            echo "   fastboot reboot"
+            echo
+            echo "IMPORTANT:"
+            echo "- Flashing userdata replaces the existing userdata contents. Back up"
+            echo "  anything important first. This is not an Android-preserving"
+            echo "  dual-boot install: Android may need its userdata restored/recreated."
+            echo "- boot_b is the Linux slot; boot_a is not flashed by these commands."
+            echo "- This build uses the firmware already committed under build/firmware."
+            echo "- Firmware source: shaka456/redmi_pad_se_xun_linux at 88b661c756a75bdcab5eae243bcf59c05ad02bd1."
+            echo "- This image contains device firmware; do not redistribute it without checking the applicable rights."
+          } > build/out/FLASH-INSTRUCTIONS.txt
 
-             fastboot flash boot_b boot-xun.img
-             fastboot flash userdata xun-install.img.sparse
-             fastboot --set-active=b
-             fastboot reboot
+          sha256sum build/out/boot-xun.img build/out/xun-install.img.sparse.xz 2>/dev/null || true
+          ls -lh build/out/FLASH-INSTRUCTIONS.txt
+          [ "$TARGET" = userdata ] || ls -lh build/out/boot-xun.img
+          [ "$TARGET" = boot ] || ls -lh build/out/xun-install.img.sparse.xz
 
-          IMPORTANT:
-          - Flashing userdata replaces the existing userdata contents. Back up
-            anything important first. This is not an Android-preserving
-            dual-boot install: Android may need its userdata restored/recreated.
-          - boot_b is the Linux slot; boot_a is not flashed by these commands.
-          - This build uses the firmware already committed under build/firmware.
-          - Firmware source: shaka456/redmi_pad_se_xun_linux at 88b661c756a75bdcab5eae243bcf59c05ad02bd1.
-          - This image contains device firmware; do not redistribute it without checking the applicable rights.
-          EOF
-          sha256sum build/out/boot-xun.img build/out/xun-install.img.sparse.xz
-          ls -lh build/out/boot-xun.img build/out/xun-install.img.sparse.xz build/out/FLASH-INSTRUCTIONS.txt
-
-      - name: Upload install images to GitHub Actions
+      - name: Upload boot image to GitHub Actions
+        if: inputs.target != 'userdata'
         uses: actions/upload-artifact@v4
         with:
-          name: xun-imagens
+          name: xun-boot-img
           retention-days: 2
           if-no-files-found: error
           path: |
             build/out/boot-xun.img
+            build/out/FLASH-INSTRUCTIONS.txt
+
+      - name: Upload userdata image to GitHub Actions
+        if: inputs.target != 'boot'
+        uses: actions/upload-artifact@v4
+        with:
+          name: xun-userdata-img
+          retention-days: 2
+          if-no-files-found: error
+          path: |
             build/out/xun-install.img.sparse.xz
             build/out/FLASH-INSTRUCTIONS.txt
 
-      - name: Upload install images to Namespace storage
+      - name: Upload boot image to Namespace storage
+        if: inputs.target != 'userdata'
         uses: namespace-actions/upload-artifact@v1
         with:
-          name: xun-imagens-namespace
+          name: xun-boot-img-namespace
           retention-days: 2
           compression-level: 0
           if-no-files-found: error
           path: |
             build/out/boot-xun.img
+            build/out/FLASH-INSTRUCTIONS.txt
+
+      - name: Upload userdata image to Namespace storage
+        if: inputs.target != 'boot'
+        uses: namespace-actions/upload-artifact@v1
+        with:
+          name: xun-userdata-img-namespace
+          retention-days: 2
+          compression-level: 0
+          if-no-files-found: error
+          path: |
             build/out/xun-install.img.sparse.xz
             build/out/FLASH-INSTRUCTIONS.txt
