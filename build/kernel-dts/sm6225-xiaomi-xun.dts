@@ -50,10 +50,17 @@
 		ranges;
 		stdout-path = "framebuffer0";
 		/*
-		 * The panel is mounted upside down in the tablet shell; the
-		 * kernel cmdline given by the shim comes from here.
+		 * The "mounted upside down" assumption behind the
+		 * panel_orientation=upside_down quirk below was wrong: the
+		 * FT8203 touch calibration (invert_x/invert_y/last_raw, see
+		 * the touchscreen node) proved the panel is mounted the
+		 * normal way round on this unit. That quirk was forcing DRM
+		 * to flip the rendered framebuffer 180 degrees while the
+		 * (correctly-oriented) touch panel stayed unflipped, which is
+		 * why touches never lined up with what was on screen no
+		 * matter what was changed at the GNOME/Mutter/libinput layer.
 		 */
-		bootargs = "console=tty0 consoleblank=0 loglevel=7 printk.devkmsg=on log_buf_len=2M clk_ignore_unused pd_ignore_unused fw_devlink=off deferred_probe_timeout=120 rcupdate.rcu_cpu_stall_suppress=1 video=DSI-1:panel_orientation=upside_down";
+		bootargs = "console=tty0 consoleblank=0 loglevel=7 printk.devkmsg=on log_buf_len=2M clk_ignore_unused pd_ignore_unused fw_devlink=off deferred_probe_timeout=120 rcupdate.rcu_cpu_stall_suppress=1";
 
 		/* 1200x1920, 32 bpp: the splash buffer ABL scans out */
 		framebuffer0: framebuffer@5c000000 {
