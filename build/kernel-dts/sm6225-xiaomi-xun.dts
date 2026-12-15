@@ -50,17 +50,14 @@
 		ranges;
 		stdout-path = "framebuffer0";
 		/*
-		 * The "mounted upside down" assumption behind the
-		 * panel_orientation=upside_down quirk below was wrong: the
-		 * FT8203 touch calibration (invert_x/invert_y/last_raw, see
-		 * the touchscreen node) proved the panel is mounted the
-		 * normal way round on this unit. That quirk was forcing DRM
-		 * to flip the rendered framebuffer 180 degrees while the
-		 * (correctly-oriented) touch panel stayed unflipped, which is
-		 * why touches never lined up with what was on screen no
-		 * matter what was changed at the GNOME/Mutter/libinput layer.
+		 * Both this DRM flip and the touchscreen node's invert_x/
+		 * invert_y defaults need to be on together: they correct two
+		 * independent physical rotations (the LCD's own mounting and
+		 * the touch sensor's wiring), not alternatives to each other.
+		 * Removing either one alone, or both, left touch and display
+		 * disagreeing; this is the combination confirmed to work.
 		 */
-		bootargs = "console=tty0 consoleblank=0 loglevel=7 printk.devkmsg=on log_buf_len=2M clk_ignore_unused pd_ignore_unused fw_devlink=off deferred_probe_timeout=120 rcupdate.rcu_cpu_stall_suppress=1";
+		bootargs = "console=tty0 consoleblank=0 loglevel=7 printk.devkmsg=on log_buf_len=2M clk_ignore_unused pd_ignore_unused fw_devlink=off deferred_probe_timeout=120 rcupdate.rcu_cpu_stall_suppress=1 video=DSI-1:panel_orientation=upside_down";
 
 		/* 1200x1920, 32 bpp: the splash buffer ABL scans out */
 		framebuffer0: framebuffer@5c000000 {
@@ -594,14 +591,12 @@
 		interrupts = <80 IRQ_TYPE_EDGE_FALLING>;
 		reset-gpios = <&tlmm 86 GPIO_ACTIVE_LOW>;
 		/*
-		 * The controller's raw grid already lines up with the panel
-		 * (0,0 at the physical top-left, increasing right/down), so
-		 * no axis flip is needed here. Confirmed on-device via the
-		 * driver's invert_x/invert_y/last_raw sysfs knobs: raw X rose
-		 * left->right and raw Y rose top->bottom with both flips off.
-		 * The driver reports native 1200x1920 panel pixels and leaves
-		 * landscape rotation to the compositor.
+		 * The touch sensor is wired rotated 180 degrees relative to
+		 * the panel, independent of the panel's own DRM orientation
+		 * fixup above: both flips are needed together.
 		 */
+		touchscreen-inverted-x;
+		touchscreen-inverted-y;
 		firmware-name = "focaltech_ts_fw_boe_ft8203.bin";
 		pinctrl-names = "default";
 		pinctrl-0 = <&ts_int_active &ts_reset_active>;
