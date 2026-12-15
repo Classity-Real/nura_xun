@@ -254,8 +254,8 @@ idx = text.rfind("endif")
 open(kconfig, "w").write(text[:idx] + extra + text[idx:])
 PY
 fi
-grep -q 'ft8203-spi' "$TS/Makefile" ||
-	echo 'obj-$(CONFIG_TOUCHSCREEN_FT8203)	+= ft8203-spi.o' >>"$TS/Makefile"
+grep -q 'ft8203_touch' "$TS/Makefile" ||
+	echo 'obj-$(CONFIG_TOUCHSCREEN_FT8203)	+= ft8203_touch.o' >>"$TS/Makefile"
 
 grep -q 'sm6225-xiaomi-xun.dtb' "$SRC/$DTS_DIR/Makefile" ||
 	echo 'dtb-$(CONFIG_ARCH_QCOM) += sm6225-xiaomi-xun.dtb' >>"$SRC/$DTS_DIR/Makefile"
