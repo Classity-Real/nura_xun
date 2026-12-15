@@ -233,6 +233,21 @@ grep -q 'snd-soc-fs1815' "$SC/Makefile" ||
 	printf 'snd-soc-fs1815-objs := fs1815.o\nobj-$(CONFIG_SND_SOC_FS1815) += snd-soc-fs1815.o\n' >>"$SC/Makefile"
 
 # --- FT8203 SPI touchscreen ----------------------------------------------
+# Two driver sources live side by side in kernel-touch/: ft8203-spi.c (the
+# long-running reference implementation) and ft8203_touch.c (an independent
+# rewrite against the chip's own protocol). Only one is ever wired into the
+# kernel Makefile, chosen by TOUCH_DRIVER ("reference", the default, or
+# "own"); both get copied in either way so a toggle never needs a re-fetch.
+TOUCH_DRIVER="${TOUCH_DRIVER:-reference}"
+case "$TOUCH_DRIVER" in
+reference) TOUCH_OBJ=ft8203-spi.o ;;
+own) TOUCH_OBJ=ft8203_touch.o ;;
+*)
+	echo "unknown TOUCH_DRIVER '$TOUCH_DRIVER' (expected: reference, own)" >&2
+	exit 1
+	;;
+esac
+
 cp "$ROOT"/kernel-touch/*.c "$SRC/drivers/input/touchscreen/"
 TS=$SRC/drivers/input/touchscreen
 if ! grep -q 'TOUCHSCREEN_FT8203' "$TS/Kconfig"; then
@@ -254,8 +269,12 @@ idx = text.rfind("endif")
 open(kconfig, "w").write(text[:idx] + extra + text[idx:])
 PY
 fi
-grep -q 'ft8203-spi' "$TS/Makefile" ||
-	echo 'obj-$(CONFIG_TOUCHSCREEN_FT8203)	+= ft8203-spi.o' >>"$TS/Makefile"
+# Drop any object-file line left by a previous build.sh run before adding
+# the one TOUCH_DRIVER asks for, so switching driver on a reused checkout
+# doesn't try to link both into the same module.
+sed -i '/CONFIG_TOUCHSCREEN_FT8203.*ft8203[-_]/d' "$TS/Makefile"
+echo "obj-\$(CONFIG_TOUCHSCREEN_FT8203)	+= $TOUCH_OBJ" >>"$TS/Makefile"
+echo "touch driver: $TOUCH_DRIVER ($TOUCH_OBJ)"
 
 grep -q 'sm6225-xiaomi-xun.dtb' "$SRC/$DTS_DIR/Makefile" ||
 	echo 'dtb-$(CONFIG_ARCH_QCOM) += sm6225-xiaomi-xun.dtb' >>"$SRC/$DTS_DIR/Makefile"

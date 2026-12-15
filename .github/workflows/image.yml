@@ -20,6 +20,14 @@ on:
         description: "SSH public key (contents of ~/.ssh/id_ed25519.pub) - required unless target is 'boot'"
         required: false
         type: string
+      touch_driver:
+        description: "FT8203 touch driver to build"
+        required: true
+        type: choice
+        default: reference
+        options:
+          - reference
+          - own
 
 permissions:
   contents: read
@@ -165,6 +173,8 @@ jobs:
 
       - name: Build kernel, xun device tree and boot image
         if: inputs.target != 'userdata'
+        env:
+          TOUCH_DRIVER: ${{ inputs.touch_driver }}
         run: ./build/build-xun.sh
 
       - name: Build xun ADSP sensor package
@@ -193,6 +203,7 @@ jobs:
             echo "Redmi Pad SE (xun) — Linux install image (target: $TARGET)"
             echo
             if [ "$TARGET" != userdata ]; then
+              echo "touch driver: ${{ inputs.touch_driver }}"
               echo "boot-xun.img is included in this build."
             else
               echo "boot-xun.img was NOT built this run (target=userdata) -- reuse a"
