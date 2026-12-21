@@ -33,6 +33,7 @@ dbus-x11
 elogind
 elogind-openrc
 polkit-elogind
+polkit-gnome
 polkit-openrc
 networkmanager
 networkmanager-wifi
