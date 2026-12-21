@@ -13,7 +13,7 @@ the port, not the trees and images they are built from.
 | Boot image | Android boot header **v4** with the tapas shim, kernel and DTB in the legacy payload fields |
 | Slot | `boot_b`, slot B active, slot A keeps Android; `qbootctl -m` at boot keeps ABL from falling back to recovery |
 | Rootfs | Alpine 3.24 aarch64 on the internal eMMC, ext4, ~105 GB |
-| Session | GDM autologin of `xun` into GNOME 50 on Wayland (mutter, freedreno) |
+| Session | SDDM autologin of `xun` into KDE Plasma on Wayland (KWin, freedreno); local passwordless unlock and virtual keyboard |
 
 ## Host requirements
 
@@ -112,7 +112,7 @@ The sources of the port are small and tracked:
 | `build/config/xun.config` | kernel fragment on top of the tapas base config |
 | `build/topology/SM6225-Xun.m4` | AudioReach topology of the sound card |
 | `build/ucm2/` | ALSA UCM profile (`conf.d/sm4250`, `Qualcomm/sm6225/xun`) |
-| `build/device/` | files installed verbatim on the tablet: `/etc/local.d`, GDM autologin, dconf defaults (power key, idle lock), dnsmasq, time sync, the session wrappers |
+| `build/device/` | files installed verbatim on the tablet: `/etc/local.d`, SDDM autologin/PAM/virtual keyboard, KDE virtual keyboard defaults, dnsmasq, time sync, firmware hooks |
 
 ## 4. Install
 
