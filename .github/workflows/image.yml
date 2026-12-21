@@ -60,11 +60,22 @@ jobs:
 
       - name: Install host build dependencies
         run: |
+          # The linux 7.2 tree requires Clang >= 17; the jammy runner ships 14.
+          curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key | \
+            sudo tee /etc/apt/trusted.gpg.d/apt.llvm.org.asc >/dev/null
+          echo "deb https://apt.llvm.org/jammy/ llvm-toolchain-jammy-18 main" | \
+            sudo tee /etc/apt/sources.list.d/apt.llvm.org.list >/dev/null
           sudo apt-get update
           sudo apt-get install -y \
-            clang lld llvm make bc flex bison libssl-dev libelf-dev \
+            clang-18 lld-18 llvm-18 \
+            make bc flex bison libssl-dev libelf-dev \
             cpio python3 m4 alsa-utils e2fsprogs curl git xz-utils \
             android-sdk-libsparse-utils
+          for tool in clang ld.lld llvm-ar llvm-nm llvm-objcopy llvm-objdump \
+                      llvm-readelf llvm-strip llvm-symbolizer; do
+            sudo ln -sf "/usr/bin/$tool-18" "/usr/local/bin/$tool"
+          done
+          clang --version
 
       - name: Enable ARM64 containers
         uses: docker/setup-qemu-action@v3
