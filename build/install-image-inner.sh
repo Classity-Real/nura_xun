@@ -1,5 +1,5 @@
 #!/bin/sh
-# Build the Alpine rootfs for the xun install image. Runs as root inside an
+# Build the Alpine + debloated KDE Plasma rootfs for the xun install image. Runs as root inside an
 # aarch64 Alpine container (build/make-install-image.sh starts it), so package
 # scripts execute natively instead of failing with Exec format errors.
 set -eu
@@ -48,37 +48,24 @@ else
 fi
 
 # --- board files ---------------------------------------------------------
-# The bring-up rootfs renamed the distribution session binaries and put
-# wrappers in front of them to apply /etc/locale.conf and log the session.
-for b in gnome-session gnome-shell; do
-	if [ -f "$ROOT/usr/bin/$b" ] && [ ! -e "$ROOT/usr/bin/$b.real" ]; then
-		mv "$ROOT/usr/bin/$b" "$ROOT/usr/bin/$b.real"
-	fi
-done
+# Device overlay (SDDM autologin, Plasma local.d, firmware hooks, sensors).
 cp -a "$BASE/device/." "$ROOT/"
 chmod 755 "$ROOT"/etc/local.d/*.start "$ROOT"/usr/local/bin/time-sync \
-	"$ROOT"/usr/libexec/elogind/system-sleep/*.sh "$ROOT"/usr/bin/xun-sensors
+	"$ROOT"/usr/bin/xun-sensors 2>/dev/null || true
 
 mkdir -p "$ROOT/usr/share/alsa/ucm2"
-cp -a "$BASE/ucm2/." "$ROOT/usr/share/alsa/ucm2/"
+cp -a "$BASE/ucm2/." "$ROOT/usr/share/alsa/ucm2/" 2>/dev/null || true
 
 mkdir -p "$ROOT/lib/firmware"
 cp -a "$BASE/firmware/." "$ROOT/lib/firmware/"
 
-# cp -a preserves the source owner (the build user); the installed files
-# belong to root except for the home directory and the private SSH keys.
-# Only the copied files are touched here: a recursive chown of /usr/libexec
-# would clear the setuid bit on dbus-daemon-launch-helper.
 chown -R root:root "$ROOT/etc/local.d" "$ROOT/etc/dconf" \
-	"$ROOT/etc/gdm" "$ROOT/etc/NetworkManager" "$ROOT/etc/bluetooth" \
-	"$ROOT/etc/xdg" "$ROOT/etc/greetd" "$ROOT/etc/dnsmasq-xun.conf" \
+	"$ROOT/etc/sddm.conf.d" "$ROOT/etc/NetworkManager" "$ROOT/etc/bluetooth" \
+	"$ROOT/etc/xdg" "$ROOT/etc/dnsmasq-xun.conf" \
 	"$ROOT/usr/local" "$ROOT/usr/libexec/elogind" \
 	"$ROOT/usr/share/alsa/ucm2" "$ROOT/lib/firmware" \
-	"$ROOT/usr/bin/gnome-session" "$ROOT/usr/bin/gnome-shell" \
 	"$ROOT/usr/bin/xun-sensors" "$ROOT/etc/xun" "$ROOT/etc/conf.d" \
-	"$ROOT/etc/udev/rules.d"
-# cp -a also copied the directory attributes of build/device/etc and
-# build/device/usr onto /etc and /usr themselves.
+	"$ROOT/etc/udev/rules.d" 2>/dev/null || true
 chown root:root "$ROOT/etc" "$ROOT/usr" "$ROOT/usr/bin" "$ROOT/usr/local"
 
 rm -f "$ROOT/sbin/init"
@@ -94,8 +81,6 @@ printf 'nameserver 1.1.1.1\nnameserver 8.8.8.8\n' >"$ROOT/etc/resolv.conf"
 cat >"$ROOT/etc/fstab" <<'FSTAB'
 LABEL=tapas_root / ext4 defaults,noatime 0 1
 FSTAB
-# Idioma, fuso e teclado: ficam para depois que o AccountsService do xun
-# existir (set-locale.sh, mais abaixo).
 
 cat >"$ROOT/etc/inittab" <<'INITTAB'
 ::sysinit:/sbin/openrc sysinit
@@ -113,15 +98,11 @@ HASH=$(openssl passwd -6 xun)
 if ! grep -q '^xun:' "$ROOT/etc/passwd"; then
 	echo 'xun:x:1000:1000::/home/xun:/bin/bash' >>"$ROOT/etc/passwd"
 	echo 'xun:x:1000:' >>"$ROOT/etc/group"
-	# pam_unix treats a zero last-change day as an expired password, which
-	# makes GDM autologin fail; use day 1 of the epoch instead.
 	echo "xun:$HASH:1:0:99999:7:::" >>"$ROOT/etc/shadow"
 	echo 'xun:!::' >>"$ROOT/etc/gshadow"
 	mkdir -p "$ROOT/home/xun"
-	cp -a "$ROOT/etc/skel/." "$ROOT/home/xun/" 2>/dev/null || true
 fi
-sed -i "s|^root:[^:]*:[^:]*:|root:$HASH:1:|" "$ROOT/etc/shadow"
-for g in wheel audio video input netdev plugdev render bluetooth; do
+for g in wheel audio video input netdev plugdev; do
 	grep -q "^$g:" "$ROOT/etc/group" || continue
 	awk -F: -v g="$g" -v OFS=: '
 		$1 == g {
@@ -136,16 +117,13 @@ chown -R 1000:1000 "$ROOT/home/xun"
 chmod 700 "$ROOT/root"
 chmod 640 "$ROOT/etc/shadow" "$ROOT/etc/gshadow"
 
-# GDM's home is not created by the package's OpenRC subpackage, and
-# accounts-service wants its user database directory before GDM starts.
-GDM_UID=$(awk -F: '$1 == "gdm" { print $3 }' "$ROOT/etc/passwd")
-GDM_GID=$(awk -F: '$1 == "gdm" { print $4 }' "$ROOT/etc/passwd")
-install -d -m 755 -o "${GDM_UID:-32}" -g "${GDM_GID:-32}" "$ROOT/var/lib/gdm"
+# SDDM state dir + AccountsService (used by some Plasma components).
+install -d -m 755 "$ROOT/var/lib/sddm"
 install -d -m 775 "$ROOT/var/lib/AccountsService"
 install -d -m 700 "$ROOT/var/lib/AccountsService/users"
 cat >"$ROOT/var/lib/AccountsService/users/xun" <<'ACCOUNTS'
 [User]
-Session=
+Session=plasma
 Icon=/home/xun/.face
 SystemAccount=false
 ACCOUNTS
@@ -171,8 +149,7 @@ grep -q '^PubkeyAuthentication' "$SSHD" || echo 'PubkeyAuthentication yes' >>"$S
 grep -q '^PasswordAuthentication' "$SSHD" || echo 'PasswordAuthentication yes' >>"$SSHD"
 
 # --- boot services -------------------------------------------------------
-# Keep the proven runlevel from the bring-up rootfs; the GDM start lives in
-# local.d/50-gnome.start so it runs after dbus, elogind and polkit.
+# SDDM is started from local.d/50-plasma.start after dbus/elogind/polkit.
 for s in dbus elogind polkit local networkmanager bluetooth crond \
 	udev-postmount sshd chronyd; do
 	[ -x "$ROOT/etc/init.d/$s" ] || { echo "missing init script: $s" >&2; continue; }
@@ -219,7 +196,7 @@ chown -R root:root "$ROOT/lib/firmware"
 # execute-only helpers without changing their modes.
 if [ -n "${IMG:-}" ]; then
 	rm -f "$IMG"
-	truncate -s "${SIZE:-10G}" "$IMG"
+	truncate -s "${SIZE:-2G}" "$IMG"
 	mke2fs -q -t ext4 -L tapas_root -E root_owner=0:0 -d "$ROOT" -F "$IMG"
 	chown "$HOST_UID:$HOST_GID" "$IMG"
 fi
