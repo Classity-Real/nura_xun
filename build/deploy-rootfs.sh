@@ -10,7 +10,7 @@
 set -eu
 ROOT=$(cd "$(dirname "$0")" && pwd)
 
-# Account for SDDM autologin and the XFCE/labwc Wayland session (see docs/SESSION.md).
+# Account for SDDM autologin and the XFCE Wayland session (see docs/SESSION.md).
 if ! id xun >/dev/null 2>&1; then
 	adduser -D -u 1000 -s /bin/bash xun
 	echo 'xun:xun' | chpasswd
@@ -24,13 +24,13 @@ fi
 addgroup -S nopasswdlogin 2>/dev/null || true
 addgroup xun nopasswdlogin 2>/dev/null || true
 
-# XFCE/labwc uses SDDM (started from local.d/50-xfce.start). Drop leftover DMs.
+# XFCE Wayland uses SDDM (started from local.d/50-xfce.start). Drop leftover DMs.
 rc-update del greetd default 2>/dev/null || true
 rc-update del gdm default 2>/dev/null || true
 
 cp -a "$ROOT/device/." /
 cp -a "$ROOT/ucm2/." /usr/share/alsa/ucm2/ 2>/dev/null || true
-chmod +x /etc/local.d/*.start /home/xun/.config/labwc/autostart 2>/dev/null || true
+chmod +x /etc/local.d/*.start /home/xun/.config/xfce4/labwc/autostart 2>/dev/null || true
 # Remove stale desktop startup hooks from earlier GNOME/Plasma images.
 rm -f /etc/local.d/50-gnome.start /etc/local.d/50-plasma.start
 rm -f /home/xun/.local/bin/start-plasmashell.sh
@@ -43,4 +43,4 @@ fi
 
 # /sbin/init is deployed by the rootfs image, not by this script: replacing
 # the running system's init with a copy that may not match is not useful.
-echo "session files installed; reboot to start XFCE on labwc Wayland"
+echo "session files installed; reboot to start the XFCE Wayland session"
