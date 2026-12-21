@@ -37,6 +37,7 @@ polkit-openrc
 networkmanager
 networkmanager-wifi
 networkmanager-cli
+network-manager-applet
 networkmanager-openrc
 bluez
 bluez-openrc
@@ -91,7 +92,6 @@ sddm
 sddm-openrc
 # Core apps only
 firefox
-dolphin
 # Input methods and fonts (keep lean)
 font-noto
 font-noto-emoji
