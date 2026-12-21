@@ -7,6 +7,16 @@ board off instead of resetting it.
 
 ## Account
 
+The installed system defaults to **US English** (`en_US.UTF-8`) with the
+**US keyboard layout** (`us`). The timezone is configured separately and is
+not changed by selecting the language. Image creation sets these defaults via
+`build/set-locale.sh`; on an existing tablet, run the script as root:
+
+```sh
+sh build/set-locale.sh / en_US.UTF-8 "$(cat /etc/timezone)" us
+```
+
+
 | Account | Password | Used for |
 | --- | --- | --- |
 | `xun` (uid/gid 1000, `/home/xun`, `/bin/bash`) | `xun` | Plasma session, SDDM autologin; member of `nopasswdlogin` for local passwordless unlock |
