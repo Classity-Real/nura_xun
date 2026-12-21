@@ -113,7 +113,7 @@ for g in wheel audio video input netdev plugdev; do
 	' "$ROOT/etc/group" >"$ROOT/etc/group.new"
 	mv "$ROOT/etc/group.new" "$ROOT/etc/group"
 done
-# Passwordless access is limited to local SDDM and KDE lock-screen PAM
+# Passwordless access is limited to the local SDDM PAM service
 # services. Keep the real xun password intact for SSH/sudo and recovery.
 chroot "$ROOT" /bin/sh -c '
 	addgroup -S nopasswdlogin 2>/dev/null || true
@@ -122,7 +122,7 @@ chroot "$ROOT" /bin/sh -c '
 
 # PAM services: membership in nopasswdlogin skips only the auth prompt;
 # account/session policy still comes from Alpine's system-login stack.
-for service in sddm kde; do
+for service in sddm; do
 	pamfile="$ROOT/etc/pam.d/$service"
 	mkdir -p "$(dirname "$pamfile")"
 	if [ ! -f "$pamfile" ]; then
