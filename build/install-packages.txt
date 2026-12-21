@@ -22,7 +22,7 @@ usbutils
 pciutils
 dosfstools
 strace
-# OpenRC services (the -openrc subpackages are not pulled automatically)
+# OpenRC services
 eudev
 eudev-hwids
 eudev-openrc
@@ -33,8 +33,6 @@ elogind
 elogind-openrc
 polkit-elogind
 polkit-openrc
-gdm-openrc
-gdm-udev
 networkmanager
 networkmanager-wifi
 networkmanager-cli
@@ -63,28 +61,39 @@ pulseaudio-openrc
 mesa-vulkan-freedreno
 mesa-utils
 libdrm-tests
-# GNOME desktop and the common apps
-gnome
-gnome-apps-core
-gdm
+# Debloated KDE Plasma (Wayland) — no full plasma meta, no office/games
+plasma-desktop
+plasma-workspace
+plasma-systemsettings
+plasma-nm
+plasma-pa
+bluedevil
+powerdevil
+kscreen
+kwin
+breeze
+breeze-icons
+polkit-kde-agent-1
+xdg-desktop-portal
+xdg-desktop-portal-kde
+sddm
+sddm-openrc
+# Core apps only
+konsole
+dolphin
+kate
 firefox
-file-roller
-gnome-usage
-# Input methods and fonts
-ibus
-font-noto-cjk
+# Input methods and fonts (keep lean)
 font-noto
 font-noto-emoji
-# Firmware used by the tablet
+# Firmware
 linux-firmware-ath10k
 linux-firmware-qca
 linux-firmware-qcom
-# Media codecs for Showtime and Firefox
+# Media codecs
 gst-libav
 gst-plugins-ugly
-
-# Sensores pelo ADSP (acelerômetro/luz, docs/SENSORS.md). O hexagonrpcd do
-# Alpine é trocado pelo do xun (build/sensors) quando ele foi compilado.
+# ADSP sensors
 hexagonrpcd
 hexagonrpcd-openrc
 hexagonrpcd-udev
