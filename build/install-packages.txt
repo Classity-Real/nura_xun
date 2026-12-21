@@ -29,18 +29,20 @@ eudev-openrc
 udev-init-scripts
 dbus
 dbus-openrc
+dbus-x11
 elogind
 elogind-openrc
 polkit-elogind
+polkit-gnome
 polkit-openrc
 networkmanager
 networkmanager-wifi
 networkmanager-cli
+network-manager-applet
 networkmanager-openrc
 bluez
 bluez-openrc
 chrony
-chrony-openrc
 dnsmasq
 # Qualcomm platform helpers
 qbootctl
@@ -63,30 +65,34 @@ mesa-utils
 libdrm-tests
 # PAM support for scoped passwordless local desktop unlocks
 linux-pam
-# Debloated KDE Plasma (Wayland) — no full plasma meta, no office/games
-plasma-desktop
-plasma-workspace
-systemsettings
-plasma-nm
-plasma-pa
-bluedevil
-powerdevil
-kscreen
-kwin
-breeze
-breeze-icons
-polkit-kde-agent-1
+# XFCE desktop components on the labwc Wayland compositor
+labwc
+xwayland
+xfce4-panel
+xfce4-session
+xfce4-settings
+xfce4-power-manager
+xfce4-appfinder
+xfconf
+xfdesktop
+thunar
+thunar-volman
+tumbler
+exo
+garcon
+libxfce4ui
+xfce4-terminal
+mousepad
+xfce4-notifyd
+xfce4-clipman-plugin
+# Wayland desktop integration and touchscreen keyboard
 xdg-desktop-portal
-xdg-desktop-portal-kde
+xdg-desktop-portal-wlr
+xdg-desktop-portal-gtk
+wvkbd-mobintl
 sddm
 sddm-openrc
-# On-screen keyboard for SDDM and Plasma lock screen
-qt6-qtvirtualkeyboard
-plasma-keyboard
 # Core apps only
-konsole
-dolphin
-kate
 firefox
 # Input methods and fonts (keep lean)
 font-noto
