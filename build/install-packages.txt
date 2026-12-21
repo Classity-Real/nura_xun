@@ -64,7 +64,7 @@ libdrm-tests
 # Debloated KDE Plasma (Wayland) — no full plasma meta, no office/games
 plasma-desktop
 plasma-workspace
-plasma-systemsettings
+systemsettings
 plasma-nm
 plasma-pa
 bluedevil
