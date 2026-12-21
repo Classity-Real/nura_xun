@@ -1,6 +1,6 @@
 # Session, desktop, and power management
 
-The Redmi Pad SE (xun, SM6225) userdata image uses **XFCE desktop components on the labwc Wayland compositor**. SDDM starts the Wayland session automatically for the `xun` account.
+The Redmi Pad SE (xun, SM6225) userdata image uses **XFCE 4 on Wayland**, with **labwc** as its compositor/window manager. SDDM automatically starts the XFCE Wayland session for the `xun` account.
 
 ## Accounts
 
@@ -13,16 +13,18 @@ The local SDDM passwordless-login rule is scoped to the `sddm` PAM service and t
 
 ## XFCE on Wayland
 
-- `labwc` is the Wayland compositor and window manager.
-- `xfce4-panel`, `xfdesktop`, `xfsettingsd`, and `xfce4-power-manager` provide the XFCE desktop experience.
-- `xfwm4` and `xfce4-session` are deliberately not started: labwc owns the Wayland display and window management.
+The session is launched by `startxfce4 --wayland labwc`, using the XFCE Wayland session support provided by `xfce4-session`. labwc owns Wayland compositing and window management; XFCE supplies the panel, settings, file manager, session integration, and desktop components.
+
+- `labwc` is the Wayland compositor/window manager.
+- `xfce4-session` provides the XFCE Wayland session launcher.
+- `xfce4-panel`, `xfdesktop`, `xfsettingsd`, and `xfce4-power-manager` provide the desktop experience.
 - `xwayland` provides compatibility for applications that still require X11.
 - `wvkbd-mobintl` provides an on-screen keyboard for touch input.
 - `xdg-desktop-portal-wlr` and `xdg-desktop-portal-gtk` provide Wayland desktop portal integration.
 
-The SDDM session is registered at `build/device/usr/share/wayland-sessions/xfce-labwc.desktop`; autologin selects `Session=xfce-labwc` in `build/device/etc/sddm.conf.d/autologin.conf`.
+The SDDM session is registered at `build/device/usr/share/wayland-sessions/xfce-wayland.desktop`; autologin selects `Session=xfce-wayland` in `build/device/etc/sddm.conf.d/autologin.conf`.
 
-The compositor starts the XFCE components from `build/device/home/xun/.config/labwc/autostart`. Do not add `xfwm4` or `xfce4-session` to this startup file: they would compete with labwc for window management.
+The tablet keyboard is started from `build/device/home/xun/.config/xfce4/labwc/autostart`, the XFCE-managed labwc configuration directory. Avoid launching a second compositor or window manager from this file.
 
 ## Startup services
 
@@ -32,7 +34,7 @@ To deploy the overlay on an already-running system, run `build/deploy-rootfs.sh`
 
 ## Touchscreen orientation
 
-The XFCE/labwc configuration does not change kernel panel orientation, touchscreen axis ranges, or touch coordinate transforms. Keep the existing xun portrait touch configuration unchanged.
+The XFCE/Wayland configuration does not change kernel panel orientation, touchscreen axis ranges, or touch coordinate transforms. Keep the existing xun portrait touch configuration unchanged.
 
 ## Power management
 
