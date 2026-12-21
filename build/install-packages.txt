@@ -61,6 +61,8 @@ pulseaudio-openrc
 mesa-vulkan-freedreno
 mesa-utils
 libdrm-tests
+# PAM support for scoped passwordless local desktop unlocks
+linux-pam
 # Debloated KDE Plasma (Wayland) — no full plasma meta, no office/games
 plasma-desktop
 plasma-workspace
@@ -78,6 +80,9 @@ xdg-desktop-portal
 xdg-desktop-portal-kde
 sddm
 sddm-openrc
+# On-screen keyboard for SDDM and Plasma lock screen
+qt6-qtvirtualkeyboard
+plasma-keyboard
 # Core apps only
 konsole
 dolphin
