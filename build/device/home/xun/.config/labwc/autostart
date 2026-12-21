@@ -1,0 +1,11 @@
+#!/bin/sh
+# Start XFCE desktop components inside the labwc Wayland session.
+# labwc remains the compositor/window manager; do not start xfwm4 or xfce4-session.
+xfsettingsd --sm-client-disable &
+xfce4-panel &
+xfdesktop --disable-wm-check &
+xfce4-power-manager &
+xfce4-notifyd &
+nm-applet --indicator &
+# Mobile on-screen keyboard.
+wvkbd-mobintl &
