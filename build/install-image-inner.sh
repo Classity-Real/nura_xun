@@ -160,9 +160,10 @@ SystemAccount=false
 ACCOUNTS
 chmod 600 "$ROOT/var/lib/AccountsService/users/xun"
 
-# pt_BR, America/Sao_Paulo e teclado ABNT2 (mude com LOCALE/TZ_NAME/KB_LAYOUT)
-sh "$BASE/set-locale.sh" "$ROOT" "${LOCALE:-pt_BR.UTF-8}" \
-	"${TZ_NAME:-America/Sao_Paulo}" "${KB_LAYOUT:-br}"
+# US English locale and US keyboard by default. Timezone is independent and
+# remains configurable through TZ_NAME (default retained from this device tree).
+sh "$BASE/set-locale.sh" "$ROOT" "${LOCALE:-en_US.UTF-8}" \
+	"${TZ_NAME:-America/Sao_Paulo}" "${KB_LAYOUT:-us}"
 
 # --- SSH access ----------------------------------------------------------
 install -d -m 700 "$ROOT/root/.ssh"
