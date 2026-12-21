@@ -1,0 +1,13 @@
+#!/bin/sh
+# Start the session bus, logind and SDDM for the XFCE-on-labwc Wayland session.
+/etc/init.d/dbus start
+/etc/init.d/elogind start
+/etc/init.d/polkit start
+mkdir -p /run/systemd/seats
+if [ -x /etc/init.d/sddm ]; then
+	/etc/init.d/sddm start
+else
+	sddm >/tmp/sddm.log 2>&1 &
+fi
+rc-service chronyd start 2>/dev/null
+rc-service bluetooth start 2>/dev/null
