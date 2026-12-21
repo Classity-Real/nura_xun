@@ -196,7 +196,7 @@ chown -R root:root "$ROOT/lib/firmware"
 # execute-only helpers without changing their modes.
 if [ -n "${IMG:-}" ]; then
 	rm -f "$IMG"
-	truncate -s "${SIZE:-2G}" "$IMG"
+	truncate -s "${SIZE:-4G}" "$IMG"
 	mke2fs -q -t ext4 -L tapas_root -E root_owner=0:0 -d "$ROOT" -F "$IMG"
 	chown "$HOST_UID:$HOST_GID" "$IMG"
 fi
