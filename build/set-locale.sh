@@ -1,30 +1,23 @@
 #!/bin/sh
-# Define idioma, fuso horário e layout de teclado do sistema.
+# Configure the system language, timezone, and keyboard layout.
 #
-#   ./build/set-locale.sh [ROOT] [LOCALE] [FUSO] [LAYOUT]
+#   ./build/set-locale.sh [ROOT] [LOCALE] [TIMEZONE] [LAYOUT]
 #
-# Padrões deste fork: pt_BR.UTF-8, America/Sao_Paulo, teclado "br" (ABNT2).
-# O port original vinha em chinês (zh_CN, Asia/Shanghai, libpinyin).
+# Defaults: US English (en_US.UTF-8) and US keyboard layout (us).
+# The timezone is kept separate from language/keyboard selection.
 #
-# Usado em dois lugares, para não duplicar a lógica:
-#   - install-image-inner.sh, com ROOT=<rootfs da imagem>
-#   - no tablet já instalado, como root, com ROOT=/ (ou sem argumentos):
-#       sh build/set-locale.sh
-#     e depois reinicie a sessão (ou o tablet).
-#
-# Para outro idioma, ex. inglês dos EUA:
-#   sh build/set-locale.sh / en_US.UTF-8 America/New_York us
+# Used by image creation (ROOT=<image rootfs>) and on an installed tablet:
+#   sh build/set-locale.sh / en_US.UTF-8 <existing-timezone> us
 set -eu
 ROOT=${1:-/}
-LOC=${2:-pt_BR.UTF-8}
+LOC=${2:-en_US.UTF-8}
 TZ_NAME=${3:-America/Sao_Paulo}
-LAYOUT=${4:-br}
+LAYOUT=${4:-us}
 ROOT=${ROOT%/}                 # "/" vira "", para os caminhos abaixo
 LANG_SHORT=${LOC%%.*}          # pt_BR
 LANG_BASE=${LANG_SHORT%%_*}    # pt
 
-# Idioma do sistema: lido pelo wrapper do gnome-session (build/device/usr/bin)
-# e pelos shells de login.
+# System language for login shells and desktop sessions.
 cat >"$ROOT/etc/locale.conf" <<EOF
 LANG=$LOC
 LC_ALL=$LOC
@@ -43,8 +36,7 @@ else
 	echo "aviso: fuso $TZ_NAME não encontrado (pacote tzdata?)" >&2
 fi
 
-# Teclado padrão do GNOME (banco dconf do sistema, ver 00-xun). O arquivo
-# 10-locale tem prioridade sobre 00-xun por ordem alfabética.
+# Default XKB keyboard layout in the system dconf database.
 mkdir -p "$ROOT/etc/dconf/db/local.d"
 cat >"$ROOT/etc/dconf/db/local.d/10-locale" <<EOF
 # Gerado por build/set-locale.sh: teclado padrão "$LAYOUT"
@@ -53,7 +45,7 @@ sources=[('xkb', '$LAYOUT')]
 mru-sources=[('xkb', '$LAYOUT')]
 EOF
 
-# Idioma do usuário xun no AccountsService (o GDM usa isso no login)
+# User language preference in AccountsService (used by display managers)
 ACC=$ROOT/var/lib/AccountsService/users/xun
 if [ -f "$ACC" ]; then
 	if grep -q '^Language=' "$ACC"; then
@@ -76,5 +68,5 @@ if [ -z "$ROOT" ]; then
 				dbus-run-session gsettings set org.gnome.desktop.input-sources mru-sources \"[('xkb', '$LAYOUT')]\" ;;
 			esac" 2>/dev/null || true
 	fi
-	echo "idioma $LOC, fuso $TZ_NAME, teclado $LAYOUT. Reinicie para aplicar."
+	echo "Language: $LOC; timezone: $TZ_NAME; keyboard: $LAYOUT. Reboot to apply."
 fi
