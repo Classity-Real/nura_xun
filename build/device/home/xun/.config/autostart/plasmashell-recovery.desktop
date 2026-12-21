@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Plasma Shell Recovery
+Comment=Start Plasma Shell if it was missing during session startup
+Exec=/home/xun/.local/bin/start-plasmashell.sh
+OnlyShowIn=KDE;
+X-KDE-autostart-phase=2
