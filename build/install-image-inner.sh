@@ -1,5 +1,5 @@
 #!/bin/sh
-# Build the Alpine + debloated KDE Plasma rootfs for the xun install image. Runs as root inside an
+# Build the Alpine + XFCE-on-labwc Wayland rootfs for the xun install image. Runs as root inside an
 # aarch64 Alpine container (build/make-install-image.sh starts it), so package
 # scripts execute natively instead of failing with Exec format errors.
 set -eu
@@ -48,9 +48,9 @@ else
 fi
 
 # --- board files ---------------------------------------------------------
-# Device overlay (SDDM autologin, Plasma local.d, firmware hooks, sensors).
+# Device overlay (SDDM autologin, XFCE/labwc session, firmware hooks, sensors).
 cp -a "$BASE/device/." "$ROOT/"
-chmod 755 "$ROOT"/etc/local.d/*.start "$ROOT"/usr/local/bin/time-sync \
+chmod 755 "$ROOT"/etc/local.d/*.start "$ROOT"/home/xun/.config/labwc/autostart "$ROOT"/usr/local/bin/time-sync \
 	"$ROOT"/usr/bin/xun-sensors 2>/dev/null || true
 
 mkdir -p "$ROOT/usr/share/alsa/ucm2"
@@ -148,13 +148,13 @@ chown -R 1000:1000 "$ROOT/home/xun"
 chmod 700 "$ROOT/root"
 chmod 640 "$ROOT/etc/shadow" "$ROOT/etc/gshadow"
 
-# SDDM state dir + AccountsService (used by some Plasma components).
+# SDDM state dir + AccountsService.
 install -d -m 755 "$ROOT/var/lib/sddm"
 install -d -m 775 "$ROOT/var/lib/AccountsService"
 install -d -m 700 "$ROOT/var/lib/AccountsService/users"
 cat >"$ROOT/var/lib/AccountsService/users/xun" <<'ACCOUNTS'
 [User]
-Session=plasma
+Session=xfce-labwc
 Icon=/home/xun/.face
 SystemAccount=false
 ACCOUNTS
@@ -181,7 +181,7 @@ grep -q '^PubkeyAuthentication' "$SSHD" || echo 'PubkeyAuthentication yes' >>"$S
 grep -q '^PasswordAuthentication' "$SSHD" || echo 'PasswordAuthentication yes' >>"$SSHD"
 
 # --- boot services -------------------------------------------------------
-# SDDM is started from local.d/50-plasma.start after dbus/elogind/polkit.
+# SDDM is started from local.d/50-xfce.start after dbus/elogind/polkit.
 for s in dbus elogind polkit local networkmanager bluetooth crond \
 	udev-postmount sshd chronyd; do
 	[ -x "$ROOT/etc/init.d/$s" ] || { echo "missing init script: $s" >&2; continue; }
