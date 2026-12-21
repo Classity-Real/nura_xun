@@ -1,0 +1,6 @@
+[Desktop Entry]
+Name=XFCE (labwc Wayland)
+Comment=XFCE desktop components running on the labwc Wayland compositor
+Exec=labwc
+Type=Application
+DesktopNames=XFCE;labwc;
