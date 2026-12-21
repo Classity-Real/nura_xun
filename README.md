@@ -8,24 +8,22 @@ Native mainline Linux support for the Xiaomi Redmi Pad SE 11" tablet
 (codename **`xun`**, Qualcomm **SM6225** / Snapdragon 680).
 
 **Status: usable.** Mainline Linux boots on the tablet from slot B into Alpine
-with GNOME on Wayland. The kernel, device tree and board drivers live under
+with KDE Plasma on Wayland. The kernel, device tree and board drivers live under
 `build/`; `pmaports/` carries the device, kernel and firmware packages, and
-`build/make-install-image.sh` builds a flashable Alpine + GNOME image. The
+`build/make-install-image.sh` builds a flashable Alpine + KDE Plasma image. The
 ADSP sensor core and the cameras are the main pieces still missing.
 
 ## What works
 
 - Display: M84 panel, 1200×1920, correct orientation, 90 Hz mode list.
 - Touch: FocalTech FT8203 over GENI SPI, multi-touch.
-- GPU: Adreno 610 with freedreno, GNOME/mutter on Wayland.
+- GPU: Adreno 610 with freedreno, KDE Plasma/KWin on Wayland.
 - Wi-Fi: WCN3990 with the modem DSP serving the firmware, NetworkManager.
 - Storage and I/O: eMMC rootfs, SD card, USB (gadget and host).
-- Desk: GDM autologin into GNOME 50 (Wayland), Chinese locale and libpinyin
-  input, on-screen keyboard. Manual locking works; automatic locking is off
-  until the IBus-after-resume issue is fixed.
-- Apps: GNOME Files, Text Editor, Calculator, Calendar, Clocks, Weather, Maps,
-  Software, System Monitor, Disk Usage, Music, Showtime, Loupe, Papers,
-  Snapshot, Contacts, File Roller, Console, Tweaks, Firefox and Epiphany.
+- Desk: SDDM autologin into KDE Plasma (Wayland), passwordless local lock-screen
+  unlock through a dedicated PAM group, and a touchscreen keyboard for SDDM
+  and Plasma.
+- Apps: Dolphin, Kate, Konsole and Firefox.
 - Power: the power key opens the shutdown dialog, and a shutdown powers the
   PMIC down instead of resetting the SoC. Deep suspend works with the power
   key as the wake source; the USB gadget is restored on resume.

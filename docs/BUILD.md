@@ -13,7 +13,7 @@ the port, not the trees and images they are built from.
 | Boot image | Android boot header **v4** with the tapas shim, kernel and DTB in the legacy payload fields |
 | Slot | `boot_b`, slot B active, slot A keeps Android; `qbootctl -m` at boot keeps ABL from falling back to recovery |
 | Rootfs | Alpine 3.24 aarch64 on the internal eMMC, ext4, ~105 GB |
-| Session | GDM autologin of `xun` into GNOME 50 on Wayland (mutter, freedreno) |
+| Session | SDDM autologin of `xun` into KDE Plasma on Wayland (KWin, freedreno); local passwordless unlock and virtual keyboard |
 
 ## Host requirements
 
@@ -112,7 +112,7 @@ The sources of the port are small and tracked:
 | `build/config/xun.config` | kernel fragment on top of the tapas base config |
 | `build/topology/SM6225-Xun.m4` | AudioReach topology of the sound card |
 | `build/ucm2/` | ALSA UCM profile (`conf.d/sm4250`, `Qualcomm/sm6225/xun`) |
-| `build/device/` | files installed verbatim on the tablet: `/etc/local.d`, GDM autologin, dconf defaults (power key, idle lock), dnsmasq, time sync, the session wrappers |
+| `build/device/` | files installed verbatim on the tablet: `/etc/local.d`, SDDM autologin/PAM/virtual keyboard, KDE virtual keyboard defaults, dnsmasq, time sync, firmware hooks |
 
 ## 4. Install
 
@@ -122,7 +122,7 @@ ssh -i ssh/xun_key root@172.16.42.1 reboot
 ```
 
 The tablet answers on `172.16.42.1` over the USB ECM link (serial console on
-`ttyGS0` of the same cable). A boot takes 60–70 s, GNOME included. `fastboot
+`ttyGS0` of the same cable). A boot takes 60–70 s, Plasma included. `fastboot
 boot out/boot-xun.img` also works and writes nothing; `fastboot flash boot_b`
 is the alternative to the SSH path. [`DEBUG.md`](DEBUG.md) covers the USB
 link, the serial console and what to do when the tablet does not show up.
@@ -137,14 +137,11 @@ account, session manager, lock screen and power key are described in
 
 ## 5. Full rootfs image
 
-`build/make-install-image.sh` builds an Alpine 3.24 + GNOME rootfs from the
+`build/make-install-image.sh` builds an Alpine 3.24 + KDE Plasma rootfs from the
 same sources as the bring-up system, wraps it in an ext4 image labelled
 `tapas_root` and writes a sparse copy for fastboot. The package list lives in
-`build/install-packages.txt`; the translations come from `build/lang-packages.txt`, and it includes the GNOME core apps (Files, Text
-Editor, Calculator, Calendar, Clocks, Weather, Maps, Software, System Monitor,
-Disk Usage, Music, Showtime, Loupe, Papers, Snapshot, Contacts, File Roller,
-Epiphany), Firefox, the Chinese input method and fonts, the audio stack and
-the firmware packages.
+`build/install-packages.txt`; the translations come from `build/lang-packages.txt`, and it includes Plasma, Dolphin, Kate, Konsole, Firefox, the virtual keyboard,
+fonts, the audio stack and the firmware packages.
 
 ```sh
 ./build/make-install-image.sh
@@ -184,9 +181,9 @@ fastboot version prefers to create the sparse chunks itself.
 
 `make-rootfs.sh` builds the minimal Alpine image used during the first
 bring-up. The install image from `make-install-image.sh` is a full Alpine
-3.24 aarch64 system with `gnome`, `gnome-apps-core`, `firefox`, `ibus-libpinyin`,
+3.24 aarch64 system with `plasma-desktop`, `plasma-workspace`, `plasma-keyboard`, `firefox`,
 `font-noto-cjk`, `networkmanager`, `wpa_supplicant`, `bluez`, `chrony`,
-`upower`, `polkit`, `elogind`, `gdm`, `tqftpserv`, `rmtfs`, `alsa-utils`
+`upower`, `polkit`, `elogind`, `sddm`, `linux-pam`, `qt6-qtvirtualkeyboard`, `tqftpserv`, `rmtfs`, `alsa-utils`
 and `mesa`/`mesa-vulkan-freedreno` for the Adreno 610.
 
 `build/device/etc/local.d` is what wires that up at boot: `45-audio` applies
@@ -214,7 +211,7 @@ audio/display/touch vendor trees are listed in
 
 Working: display (1200×1920, correct orientation), multi-touch, GPU/freedreno,
 Wi-Fi (WCN3990, NetworkManager), Bluetooth (QCA over UART), eMMC, SD, USB
-(gadget + host), GNOME on Wayland, Chinese locale/input, time sync, battery
+(gadget + host), KDE Plasma on Wayland, passwordless local unlock, on-screen keyboard, time sync, battery
 gauge (SH366101), speaker audio (WCD937x, four FS1815 amplifiers, UCM routing),
 charging (BQ2589X through the bq25890 driver, upower line power).
 

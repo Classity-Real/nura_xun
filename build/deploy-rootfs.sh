@@ -19,6 +19,11 @@ if ! id xun >/dev/null 2>&1; then
 	done
 fi
 
+# Allow local SDDM login and KDE lock-screen unlock without a password.
+# Keep xun's actual password unchanged for SSH and recovery access.
+addgroup -S nopasswdlogin 2>/dev/null || true
+addgroup xun nopasswdlogin 2>/dev/null || true
+
 # Plasma uses SDDM (started from local.d/50-plasma.start). Drop leftover DMs.
 rc-update del greetd default 2>/dev/null || true
 rc-update del gdm default 2>/dev/null || true
