@@ -1,0 +1,7 @@
+[Desktop Entry]
+Version=1.0
+Name=Xfce Session (Wayland)
+Comment=Run Xfce with the labwc Wayland compositor
+Exec=startxfce4 --wayland labwc
+Type=Application
+DesktopNames=XFCE
