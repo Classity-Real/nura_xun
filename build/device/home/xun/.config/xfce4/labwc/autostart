@@ -1,0 +1,3 @@
+#!/bin/sh
+# Keep the tablet's on-screen keyboard available in the XFCE Wayland session.
+wvkbd-mobintl &
