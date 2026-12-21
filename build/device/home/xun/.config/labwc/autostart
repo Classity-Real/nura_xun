@@ -5,6 +5,7 @@ xfsettingsd --sm-client-disable &
 xfce4-panel &
 xfdesktop --disable-wm-check &
 xfce4-power-manager &
+/usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1 &
 xfce4-notifyd &
 nm-applet --indicator &
 # Mobile on-screen keyboard.
