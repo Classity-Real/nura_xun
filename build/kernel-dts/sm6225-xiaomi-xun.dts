@@ -597,7 +597,7 @@
 		 */
 		touchscreen-inverted-x;
 		touchscreen-inverted-y;
-		firmware-name = "focaltech_ts_fw_boe_ft8203.bin";
+		firmware-name = "focaltech_ts_fw_huaxing_ft8203.bin";
 		pinctrl-names = "default";
 		pinctrl-0 = <&ts_int_active &ts_reset_active>;
 		vcc-supply = <&pm6125_l9>;
