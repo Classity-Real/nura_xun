@@ -50,7 +50,7 @@ fi
 # --- board files ---------------------------------------------------------
 # Device overlay (SDDM autologin, XFCE/labwc session, firmware hooks, sensors).
 cp -a "$BASE/device/." "$ROOT/"
-chmod 755 "$ROOT"/etc/local.d/*.start "$ROOT"/home/xun/.config/labwc/autostart "$ROOT"/usr/local/bin/time-sync \
+chmod 755 "$ROOT"/etc/local.d/*.start "$ROOT"/home/xun/.config/xfce4/labwc/autostart "$ROOT"/usr/local/bin/time-sync \
 	"$ROOT"/usr/bin/xun-sensors 2>/dev/null || true
 
 mkdir -p "$ROOT/usr/share/alsa/ucm2"
@@ -154,7 +154,7 @@ install -d -m 775 "$ROOT/var/lib/AccountsService"
 install -d -m 700 "$ROOT/var/lib/AccountsService/users"
 cat >"$ROOT/var/lib/AccountsService/users/xun" <<'ACCOUNTS'
 [User]
-Session=xfce-labwc
+Session=xfce-wayland
 Icon=/home/xun/.face
 SystemAccount=false
 ACCOUNTS
