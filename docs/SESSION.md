@@ -9,7 +9,7 @@ board off instead of resetting it.
 
 | Account | Password | Used for |
 | --- | --- | --- |
-| `xun` (uid/gid 1000, `/home/xun`, `/bin/bash`) | `xun` | the GNOME session, autologin |
+| `xun` (uid/gid 1000, `/home/xun`, `/bin/bash`) | `xun` | Plasma session, SDDM autologin; member of `nopasswdlogin` for local passwordless unlock |
 | `root` | `xun` | the serial/USB console and SSH on `172.16.42.1` |
 
 `build/make-rootfs.sh` creates both while it builds the rootfs image (the
@@ -20,9 +20,25 @@ the console).
 
 ## Display manager and lock screen
 
-The session is run by **GDM** in Wayland mode, with automatic login of `xun`;
-`build/device/etc/gdm/custom.conf` holds that setting. greetd remains
-installed as a manual fallback but is not in the default runlevel.
+The `xun` account remains password-protected in `/etc/shadow` (password
+`xun`). The local desktop does not prompt for it: the image builder and
+`deploy-rootfs.sh` add `xun` to the dedicated `nopasswdlogin` group. The
+PAM `sddm` and `kde` services check that group before their normal
+`system-login` stack, so SDDM's interactive login and KDE's lock-screen
+unlock can succeed without typing a password. SSH is not changed by these
+PAM service rules and still uses the account password or configured SSH key.
+
+The touchscreen keyboard is provided by `plasma-keyboard` in the Plasma
+session (`/etc/xdg/kwinrc` selects it as KWin's Wayland input method). SDDM
+uses Qt Virtual Keyboard through `/etc/sddm.conf.d/virtualkbd.conf`, so a
+keyboard is available on the login screen as well. In Plasma, the keyboard
+appears when a text field is focused by touch; the System Settings > Keyboard
+> Virtual Keyboard page can change the input method.
+
+
+The session is run by **SDDM** in Wayland mode, with automatic login of `xun`;
+`build/device/etc/sddm.conf.d/autologin.conf` holds that setting. greetd and
+GDM are removed from the default runlevel.
 
 GDM is not only a convenience here. GNOME Shell 50 decides whether the
 machine can lock at all in `js/misc/loginManager.js`:
