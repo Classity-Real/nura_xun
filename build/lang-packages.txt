@@ -2,6 +2,7 @@
 glib-lang
 plasma-desktop-lang
 plasma-workspace-lang
+systemsettings-lang
 sddm-lang
 konsole-lang
 dolphin-lang
