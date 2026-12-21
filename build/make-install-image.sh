@@ -1,18 +1,18 @@
 #!/bin/bash
-# Build a full Alpine + GNOME install image for the xun tablet.
+# Build a full Alpine + debloated KDE Plasma install image for the xun tablet.
 #
 #   ./build/make-install-image.sh [out/xun-install.img] [size]
 #
 # The rootfs is installed inside an aarch64 Alpine container so package
 # scripts run natively (the host needs Docker and a registered qemu-aarch64
 # binfmt entry), then wrapped in a sparse ext4 image labelled tapas_root.
-# The image is deliberately smaller than the userdata partition; /sbin/init
-# grows the filesystem on the first boot.
+# Default size is 2G (fits lean Plasma); /sbin/init grows the filesystem
+# on first boot if the userdata partition is larger.
 set -eu
 cd "$(dirname "$0")"
 BASE=$PWD
 IMG=${1:-$BASE/out/xun-install.img}
-SIZE=${2:-10G}
+SIZE=${2:-2G}
 
 if ! docker run --rm --platform linux/arm64 alpine:3.24 uname -m 2>/dev/null |
 	grep -q aarch64; then
