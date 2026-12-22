@@ -1,4 +1,4 @@
-# GNOME Wayland desktop, intentionally kept lean for the Redmi Pad SE.
+# Full GNOME desktop essentials with GDM automatic login.
 gnome-shell
 gnome-session
 gnome-settings-daemon
@@ -8,7 +8,20 @@ gnome-terminal
 gnome-keyring
 gnome-backgrounds
 gnome-shell-extensions
+gnome-text-editor
+gnome-calculator
+gnome-calendar
+gnome-clocks
+gnome-disk-utility
+gnome-system-monitor
+file-roller
+loupe
+snapshot
+orca
 polkit-gnome
 xdg-desktop-portal
 xdg-desktop-portal-gnome
 firefox
+gdm
+gdm-openrc
+gdm-udev
