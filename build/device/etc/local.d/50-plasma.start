@@ -1,15 +1,10 @@
 #!/bin/sh
-# Start the session bus, logind and SDDM so Plasma auto-logs xun in.
-# elogind does not create the seats directory itself; Plasma/logind need it.
-/etc/init.d/dbus start
-/etc/init.d/elogind start
-/etc/init.d/polkit start
+# Start the system services required by a direct, passwordless Plasma session.
+# tty1 autologs xun in through agetty; /home/xun/.bash_profile launches Plasma.
+# SDDM is deliberately not started: it was failing to acquire control of tty7.
+rc-service dbus start
+rc-service elogind start
+rc-service polkit start
 mkdir -p /run/systemd/seats
-if [ -x /etc/init.d/sddm ]; then
-	/etc/init.d/sddm start
-else
-	# Fallback if the OpenRC unit is missing: run SDDM on the seat VT.
-	sddm >/tmp/sddm.log 2>&1 &
-fi
-rc-service chronyd start 2>/dev/null
-rc-service bluetooth start 2>/dev/null
+rc-service chronyd start 2>/dev/null || true
+rc-service bluetooth start 2>/dev/null || true
