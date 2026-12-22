@@ -30,7 +30,7 @@ rc-update del gdm default 2>/dev/null || true
 
 cp -a "$ROOT/device/." /
 cp -a "$ROOT/ucm2/." /usr/share/alsa/ucm2/ 2>/dev/null || true
-chmod +x /etc/local.d/*.start 2>/dev/null || true
+chmod +x /etc/local.d/*.start /usr/local/bin/xun-plasmashell-recovery 2>/dev/null || true
 # Prefer Plasma startup over a leftover GNOME unit.
 rm -f /etc/local.d/50-gnome.start
 
