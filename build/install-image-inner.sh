@@ -24,11 +24,11 @@ tar -xzf "$BASE/rootfs-work/mini.tar.gz" -C "$ROOT"
 # the target (aarch64 binaries through binfmt), so triggers compile schemas,
 # icon caches and font caches for us.
 printf '%s\n' "$MIRROR/main" "$MIRROR/community" >"$ROOT/etc/apk/repositories"
-DESKTOP=${DESKTOP:-gnome-debloated}
+DESKTOP=${DESKTOP:-GNOME (Debloated)}
 case "$DESKTOP" in
-	gnome) DESKTOP_FILE="$BASE/desktop-gnome.txt" ;;
-	gnome-debloated) DESKTOP_FILE="$BASE/desktop-gnome-debloated.txt" ;;
-	kde) DESKTOP_FILE="$BASE/desktop-kde.txt" ;;
+	GNOME) DESKTOP_FILE="$BASE/desktop-gnome.txt" ;;
+	"GNOME (Debloated)") DESKTOP_FILE="$BASE/desktop-gnome-debloated.txt" ;;
+	"KDE Plasma Desktop") DESKTOP_FILE="$BASE/desktop-kde.txt" ;;
 	*) echo "Unsupported desktop selection: $DESKTOP" >&2; exit 1 ;;
 esac
 test -s "$DESKTOP_FILE" || { echo "Missing desktop package manifest: $DESKTOP_FILE" >&2; exit 1; }
@@ -69,7 +69,7 @@ fi
 cp -a "$BASE/device/." "$ROOT/"
 mkdir -p "$ROOT/etc/xun"
 printf '%s\n' "$DESKTOP" >"$ROOT/etc/xun/desktop"
-if [ "$DESKTOP" = kde ]; then
+if [ "$DESKTOP" = "KDE Plasma Desktop" ]; then
 	rm -f "$ROOT/etc/local.d/50-gnome.start"
 else
 	rm -f "$ROOT/etc/local.d/50-plasma.start"
