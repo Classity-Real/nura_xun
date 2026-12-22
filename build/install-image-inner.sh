@@ -57,6 +57,14 @@ else
 fi
 
 # --- board files ---------------------------------------------------------
+# Preserve the packaged GNOME executables before installing the logging/locale
+# wrappers from the device overlay.
+if [ -x "$ROOT/usr/bin/gnome-session" ] && [ ! -x "$ROOT/usr/bin/gnome-session.real" ]; then
+	mv "$ROOT/usr/bin/gnome-session" "$ROOT/usr/bin/gnome-session.real"
+fi
+if [ -x "$ROOT/usr/bin/gnome-shell" ] && [ ! -x "$ROOT/usr/bin/gnome-shell.real" ]; then
+	mv "$ROOT/usr/bin/gnome-shell" "$ROOT/usr/bin/gnome-shell.real"
+fi
 # Device overlay and selected desktop startup.
 cp -a "$BASE/device/." "$ROOT/"
 mkdir -p "$ROOT/etc/xun"
