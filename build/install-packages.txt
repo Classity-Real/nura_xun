@@ -106,3 +106,4 @@ libssc
 iio-sensor-proxy
 iio-sensor-proxy-openrc
 android-tools-lpunpack
+sudo

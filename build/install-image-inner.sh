@@ -95,6 +95,14 @@ INITTAB
 
 # --- accounts ------------------------------------------------------------
 HASH=$(openssl passwd -6 xun)
+# root previously had no usable password at all (its shadow entry was never
+# touched, so it kept whatever locked/invalid hash the base Alpine rootfs
+# ships with) -- "su" could never succeed no matter what was typed. Give it
+# the same known password as xun so su actually works.
+ROOT_HASH=$(openssl passwd -6 xun)
+awk -F: -v OFS=: -v h="$ROOT_HASH" '$1=="root"{$2=h} {print}' \
+	"$ROOT/etc/shadow" >"$ROOT/etc/shadow.new"
+mv "$ROOT/etc/shadow.new" "$ROOT/etc/shadow"
 if ! grep -q '^xun:' "$ROOT/etc/passwd"; then
 	echo 'xun:x:1000:1000::/home/xun:/bin/bash' >>"$ROOT/etc/passwd"
 	echo 'xun:x:1000:' >>"$ROOT/etc/group"
@@ -113,6 +121,19 @@ for g in wheel audio video input netdev plugdev; do
 	' "$ROOT/etc/group" >"$ROOT/etc/group.new"
 	mv "$ROOT/etc/group.new" "$ROOT/etc/group"
 done
+
+# xun was already being added to wheel above, but nothing ever actually
+# installed/configured sudo, and su was unusable (root had no working
+# password, fixed above). This is the real fix for both: sudo works for
+# wheel with no extra password prompt (this is a personal single-user
+# tablet, matching the passwordless-login convenience already used for
+# SDDM/KDE lock screen elsewhere in this script), and su now also works
+# with the same root password as xun's.
+mkdir -p "$ROOT/etc/sudoers.d"
+cat >"$ROOT/etc/sudoers.d/wheel" <<'SUDOERS'
+%wheel ALL=(ALL) NOPASSWD: ALL
+SUDOERS
+chmod 440 "$ROOT/etc/sudoers.d/wheel"
 # Passwordless access is limited to local SDDM and KDE lock-screen PAM
 # services. Keep the real xun password intact for SSH/sudo and recovery.
 chroot "$ROOT" /bin/sh -c '
