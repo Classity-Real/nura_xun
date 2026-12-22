@@ -1,10 +1,10 @@
 # Minimal language packs only (2G image budget). Add more if space allows.
-xfce4-panel-lang
-xfce4-session-lang
-xfce4-settings-lang
-xfce4-power-manager-lang
-thunar-lang
-xfce4-terminal-lang
-mousepad-lang
+glib-lang
+plasma-desktop-lang
+plasma-workspace-lang
+systemsettings-lang
 sddm-lang
+konsole-lang
+dolphin-lang
+kate-lang
 networkmanager-lang
