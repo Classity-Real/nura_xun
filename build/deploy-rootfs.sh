@@ -10,7 +10,7 @@
 set -eu
 ROOT=$(cd "$(dirname "$0")" && pwd)
 
-# Account for autologin and the desktop session (see docs/SESSION.md).
+# Account for console autologin and direct Plasma startup (see docs/SESSION.md).
 if ! id xun >/dev/null 2>&1; then
 	adduser -D -u 1000 -s /bin/bash xun
 	echo 'xun:xun' | chpasswd
@@ -24,13 +24,15 @@ fi
 addgroup -S nopasswdlogin 2>/dev/null || true
 addgroup xun nopasswdlogin 2>/dev/null || true
 
-# Plasma uses SDDM (started from local.d/50-plasma.start). Drop leftover DMs.
+# Plasma starts directly from the autologin tty1 shell; disable display managers.
+rc-update del sddm default 2>/dev/null || true
 rc-update del greetd default 2>/dev/null || true
 rc-update del gdm default 2>/dev/null || true
 
 cp -a "$ROOT/device/." /
 cp -a "$ROOT/ucm2/." /usr/share/alsa/ucm2/ 2>/dev/null || true
-chmod +x /etc/local.d/*.start /usr/local/bin/xun-plasmashell-recovery 2>/dev/null || true
+chmod +x /etc/local.d/*.start /usr/local/bin/xun-plasmashell-recovery /usr/local/bin/xun-start-plasma 2>/dev/null || true
+chown -R xun:xun /home/xun
 # Prefer Plasma startup over a leftover GNOME unit.
 rm -f /etc/local.d/50-gnome.start
 
@@ -41,4 +43,4 @@ fi
 
 # /sbin/init is deployed by the rootfs image, not by this script: replacing
 # the running system's init with a copy that may not match is not useful.
-echo "session files installed; reboot to start Plasma with them"
+echo "direct Plasma autologin installed; tty1 starts Plasma without SDDM; reboot to apply"
