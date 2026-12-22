@@ -1,18 +1,4 @@
 #!/bin/sh
-# Direct GNOME Wayland session on the tty1 autologin; no GDM/display manager.
-[ "$(id -un)" = xun ] || exit 1
-[ "$(tty 2>/dev/null)" = /dev/tty1 ] || exit 1
-
-export XDG_SESSION_TYPE=wayland
-export XDG_CURRENT_DESKTOP=GNOME
-export DESKTOP_SESSION=gnome
-export GDK_BACKEND=wayland
-export QT_QPA_PLATFORM=wayland
-unset DISPLAY
-
-export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/1000}"
-mkdir -p "$XDG_RUNTIME_DIR"
-chown xun:xun "$XDG_RUNTIME_DIR"
-chmod 700 "$XDG_RUNTIME_DIR"
-
-exec dbus-run-session -- /usr/bin/gnome-session --session=gnome
+# Retained as a harmless compatibility stub. GNOME is started by GDM.
+echo "GNOME is managed by GDM; do not start a second session from this shell." >&2
+exit 1
