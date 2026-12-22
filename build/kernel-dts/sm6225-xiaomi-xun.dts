@@ -591,12 +591,14 @@
 		interrupts = <80 IRQ_TYPE_EDGE_FALLING>;
 		reset-gpios = <&tlmm 86 GPIO_ACTIVE_LOW>;
 		/*
-		 * The touch sensor is wired rotated 180 degrees relative to
-		 * the panel, independent of the panel's own DRM orientation
-		 * fixup above: both flips are needed together.
+		 * Confirmed on-device (working boot image, 2026-12-21): with
+		 * the correct Huaxing firmware blob loaded, the touch
+		 * coordinates already match the panel natively. The
+		 * touchscreen-inverted-x/y flags were a leftover from when
+		 * the wrong (BOE) firmware was selected and must NOT be
+		 * combined with the Huaxing blob, or coordinates come out
+		 * wrong again.
 		 */
-		touchscreen-inverted-x;
-		touchscreen-inverted-y;
 		firmware-name = "focaltech_ts_fw_huaxing_ft8203.bin";
 		pinctrl-names = "default";
 		pinctrl-0 = <&ts_int_active &ts_reset_active>;
