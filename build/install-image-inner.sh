@@ -309,7 +309,7 @@ if [ -n "${IMG:-}" ]; then
 	#
 	# Force lazy init off and drop metadata_csum/64bit so the image is
 	# fully initialized and checksum-free at build time.
-	mke2fs -q -t ext4 -L tapas_root \
+	mke2fs -q -t ext4 -L tapas_root -m 0 \
 		-E root_owner=0:0,lazy_itable_init=0,lazy_journal_init=0 \
 		-O ^metadata_csum,^64bit \
 		-d "$ROOT" -F "$IMG"
