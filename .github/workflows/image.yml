@@ -170,7 +170,7 @@ jobs:
         run: |
           set -euo pipefail
           rm -rf build/src build/work/kernel-out
-          ./build/make-install-image.sh build/out/xun-install.img 90G
+          ./build/make-install-image.sh out/xun-install.img 90G
           python3 - <<'PY'
           import os
           import struct
