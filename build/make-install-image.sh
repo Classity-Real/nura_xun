@@ -12,6 +12,13 @@ set -eu
 cd "$(dirname "$0")"
 BASE=$PWD
 IMG=${1:-$BASE/out/xun-install.img}
+# Accept paths written from either the repository root (build/out/...) or
+# this script's directory (out/...), and always resolve them under build/.
+case "$IMG" in
+	/*) ;;
+	build/*) IMG="$BASE/${IMG#build/}" ;;
+	*) IMG="$BASE/$IMG" ;;
+esac
 SIZE=${2:-90G}
 
 if ! docker run --rm --platform linux/arm64 alpine:3.24 uname -m 2>/dev/null |
