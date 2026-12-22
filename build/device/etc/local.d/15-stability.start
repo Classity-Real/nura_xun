@@ -10,3 +10,22 @@ if [ -f /etc/init.d/xun-zram ]; then
 	chmod 755 /etc/init.d/xun-zram
 	rc-service xun-zram start || true
 fi
+
+# Preserve ramoops/pstore crash records from the previous boot when available.
+mkdir -p /sys/fs/pstore /var/log/pstore
+mount -t pstore pstore /sys/fs/pstore 2>/dev/null || true
+for record in /sys/fs/pstore/*; do
+	[ -f "$record" ] || continue
+	cp -n "$record" "/var/log/pstore/$(basename "$record")" 2>/dev/null || true
+done
+
+{
+	echo "=== xun stability snapshot: $(date) ==="
+	grep -E '^(MemTotal|MemAvailable|SwapTotal|SwapFree):' /proc/meminfo
+	cat /proc/swaps
+	for zone in /sys/class/thermal/thermal_zone*; do
+		[ -r "$zone/temp" ] || continue
+		printf '%s ' "$zone"
+		cat "$zone/temp"
+	done
+} >> /var/log/xun-stability.log 2>&1
