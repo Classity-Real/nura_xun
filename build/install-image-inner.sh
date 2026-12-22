@@ -1,5 +1,5 @@
 #!/bin/sh
-# Build the Alpine + debloated KDE Plasma rootfs for the xun install image. Runs as root inside an
+# Build the Alpine rootfs for the selected xun desktop. Runs as root inside an
 # aarch64 Alpine container (build/make-install-image.sh starts it), so package
 # scripts execute natively instead of failing with Exec format errors.
 set -eu
@@ -24,8 +24,16 @@ tar -xzf "$BASE/rootfs-work/mini.tar.gz" -C "$ROOT"
 # the target (aarch64 binaries through binfmt), so triggers compile schemas,
 # icon caches and font caches for us.
 printf '%s\n' "$MIRROR/main" "$MIRROR/community" >"$ROOT/etc/apk/repositories"
+DESKTOP=${DESKTOP:-gnome-debloated}
+case "$DESKTOP" in
+	gnome|gnome-debloated) DESKTOP_FILE="$BASE/desktop-gnome.txt" ;;
+	kde) DESKTOP_FILE="$BASE/desktop-kde.txt" ;;
+	*) echo "Unsupported desktop selection: $DESKTOP" >&2; exit 1 ;;
+esac
+test -s "$DESKTOP_FILE" || { echo "Missing desktop package manifest: $DESKTOP_FILE" >&2; exit 1; }
 PKGS=$( { sed -e 's/#.*//' -e 's/[[:space:]]*$//' "$BASE/install-packages.txt"
-	sed -e 's/#.*//' -e 's/[[:space:]]*$//' "$BASE/lang-packages.txt"; } |
+	sed -e 's/#.*//' -e 's/[[:space:]]*$//' "$BASE/lang-packages.txt"
+	sed -e 's/#.*//' -e 's/[[:space:]]*$//' "$DESKTOP_FILE"; } |
 	grep -v '^$' | sort -u | tr '\n' ' ')
 # shellcheck disable=SC2086
 apk --root "$ROOT" --arch aarch64 --allow-untrusted \
@@ -48,11 +56,19 @@ else
 fi
 
 # --- board files ---------------------------------------------------------
-# Device overlay (direct Plasma autologin, local.d, firmware hooks, sensors).
+# Device overlay and selected desktop startup.
 cp -a "$BASE/device/." "$ROOT/"
+mkdir -p "$ROOT/etc/xun"
+printf '%s\\n' "$DESKTOP" >"$ROOT/etc/xun/desktop"
+if [ "$DESKTOP" = kde ]; then
+	rm -f "$ROOT/etc/local.d/50-gnome.start"
+else
+	rm -f "$ROOT/etc/local.d/50-plasma.start"
+	rm -f "$ROOT/home/xun/.config/autostart/plasmashell.desktop"
+fi
 chmod 755 "$ROOT"/etc/local.d/*.start "$ROOT"/usr/local/bin/time-sync \
 	"$ROOT"/usr/local/bin/xun-plasmashell-recovery "$ROOT"/usr/local/bin/xun-start-plasma \
-	"$ROOT"/usr/bin/xun-sensors 2>/dev/null || true
+	"$ROOT"/usr/local/bin/xun-start-gnome "$ROOT"/usr/bin/xun-sensors 2>/dev/null || true
 
 mkdir -p "$ROOT/usr/share/alsa/ucm2"
 cp -a "$BASE/ucm2/." "$ROOT/usr/share/alsa/ucm2/" 2>/dev/null || true
@@ -177,7 +193,7 @@ install -d -m 775 "$ROOT/var/lib/AccountsService"
 install -d -m 700 "$ROOT/var/lib/AccountsService/users"
 cat >"$ROOT/var/lib/AccountsService/users/xun" <<'ACCOUNTS'
 [User]
-Session=plasma
+Session=$SESSION
 Icon=/home/xun/.face
 SystemAccount=false
 ACCOUNTS
@@ -204,7 +220,7 @@ grep -q '^PubkeyAuthentication' "$SSHD" || echo 'PubkeyAuthentication yes' >>"$S
 grep -q '^PasswordAuthentication' "$SSHD" || echo 'PasswordAuthentication yes' >>"$SSHD"
 
 # --- boot services -------------------------------------------------------
-# tty1 autologins xun; .bash_profile starts Plasma after dbus/elogind/polkit.
+# tty1 autologins xun; .bash_profile starts the selected desktop after dbus/elogind/polkit.
 for s in dbus elogind polkit local networkmanager bluetooth crond \
 	udev-postmount sshd chronyd; do
 	[ -x "$ROOT/etc/init.d/$s" ] || { echo "missing init script: $s" >&2; continue; }
@@ -291,4 +307,5 @@ fi
 # Leave the tree owned by the host user so the work directory can be cleaned
 # without sudo.
 chown -R "$HOST_UID:$HOST_GID" "$ROOT"
+echo "desktop: $DESKTOP"
 echo "rootfs: $(du -sh "$ROOT" | cut -f1)"
