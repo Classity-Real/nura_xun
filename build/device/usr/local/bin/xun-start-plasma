@@ -1,0 +1,18 @@
+#!/bin/sh
+# Start Plasma directly on the active autologin console, without SDDM.
+[ "$(id -un)" = xun ] || exit 1
+[ "$(tty 2>/dev/null)" = /dev/tty1 ] || exit 1
+
+export XDG_SESSION_TYPE=wayland
+export XDG_CURRENT_DESKTOP=KDE
+export DESKTOP_SESSION=plasma
+export QT_QPA_PLATFORM=wayland
+unset DISPLAY
+
+# elogind/PAM supplies XDG_RUNTIME_DIR for the agetty login session.
+if [ -z "${XDG_RUNTIME_DIR:-}" ]; then
+	echo "elogind did not create XDG_RUNTIME_DIR; refusing to start Plasma." >&2
+	exec /bin/bash -l
+fi
+
+exec /usr/lib/libexec/plasma-dbus-run-session-if-needed /usr/bin/startplasma-wayland
