@@ -31,10 +31,13 @@ rc-update del gdm default 2>/dev/null || true
 
 cp -a "$ROOT/device/." /
 cp -a "$ROOT/ucm2/." /usr/share/alsa/ucm2/ 2>/dev/null || true
-chmod +x /etc/local.d/*.start /usr/local/bin/xun-plasmashell-recovery /usr/local/bin/xun-start-plasma 2>/dev/null || true
+chmod +x /etc/local.d/*.start /usr/local/bin/xun-plasmashell-recovery /usr/local/bin/xun-start-plasma /usr/local/bin/xun-start-gnome 2>/dev/null || true
 chown -R xun:xun /home/xun
-# Prefer Plasma startup over a leftover GNOME unit.
-rm -f /etc/local.d/50-gnome.start
+DESKTOP=$(cat /etc/xun/desktop 2>/dev/null || echo gnome-debloated)
+case "$DESKTOP" in
+	kde) rm -f /etc/local.d/50-gnome.start ;;
+	*) rm -f /etc/local.d/50-plasma.start /home/xun/.config/autostart/plasmashell.desktop ;;
+esac
 
 # System dconf defaults (harmless if GNOME is not installed).
 if command -v dconf >/dev/null 2>&1; then
@@ -43,4 +46,4 @@ fi
 
 # /sbin/init is deployed by the rootfs image, not by this script: replacing
 # the running system's init with a copy that may not match is not useful.
-echo "direct Plasma autologin installed; tty1 starts Plasma without SDDM; reboot to apply"
+echo "direct $DESKTOP autologin installed on tty1; no display manager; reboot to apply"
