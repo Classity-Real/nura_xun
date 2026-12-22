@@ -1,0 +1,15 @@
+# GNOME Wayland desktop, intentionally kept lean for the Redmi Pad SE.
+gnome-shell
+gnome-session
+gnome-settings-daemon
+gnome-control-center
+nautilus
+gnome-terminal
+gnome-keyring
+gnome-backgrounds
+gnome-themes-extra
+gnome-shell-extensions
+polkit-gnome
+xdg-desktop-portal
+xdg-desktop-portal-gnome
+firefox
