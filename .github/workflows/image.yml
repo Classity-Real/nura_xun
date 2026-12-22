@@ -1,4 +1,5 @@
 # Build a complete xun install image using firmware already present in the repository.
+# A tagged push runs the default userdata-only deployment.
 name: xun install image
 
 on:
@@ -44,7 +45,7 @@ permissions:
 
 concurrency:
   group: xun-install-image
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   image:
