@@ -1,7 +1,12 @@
 #!/bin/sh
-# Apply safe runtime tuning even if the OpenRC sysctl service is unavailable.
+# Apply safe runtime tuning and start compressed-memory swap before the desktop.
 sysctl -w vm.swappiness=100 >/dev/null 2>&1 || true
 sysctl -w vm.page-cluster=0 >/dev/null 2>&1 || true
 sysctl -w vm.dirty_background_ratio=5 >/dev/null 2>&1 || true
 sysctl -w vm.dirty_ratio=15 >/dev/null 2>&1 || true
 sysctl -w kernel.hung_task_timeout_secs=30 >/dev/null 2>&1 || true
+
+if [ -f /etc/init.d/xun-zram ]; then
+	chmod 755 /etc/init.d/xun-zram
+	rc-service xun-zram start || true
+fi
