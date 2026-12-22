@@ -92,7 +92,7 @@ mkdir -p "$ROOT/lib/firmware"
 cp -a "$BASE/firmware/." "$ROOT/lib/firmware/"
 
 chown -R root:root "$ROOT/etc/local.d" "$ROOT/etc/dconf" \
-	"$ROOT/etc/sddm.conf.d" "$ROOT/etc/NetworkManager" "$ROOT/etc/bluetooth" \
+	"$ROOT/etc/gdm" "$ROOT/etc/sddm.conf.d" "$ROOT/etc/NetworkManager" "$ROOT/etc/bluetooth" \
 	"$ROOT/etc/xdg" "$ROOT/etc/dnsmasq-xun.conf" \
 	"$ROOT/usr/local" "$ROOT/usr/libexec/elogind" \
 	"$ROOT/usr/share/alsa/ucm2" "$ROOT/lib/firmware" \
@@ -202,8 +202,14 @@ chmod 644 "$ROOT/home/xun/.bash_profile"
 chmod 700 "$ROOT/root"
 chmod 640 "$ROOT/etc/shadow" "$ROOT/etc/gshadow"
 
-# SDDM state dir + AccountsService (used by some Plasma components).
-install -d -m 755 "$ROOT/var/lib/sddm"
+# Display-manager state. GDM owns the graphical seat and performs autologin.
+if [ "$SESSION" = gnome ]; then
+	GDM_UID=$(awk -F: '$1 == "gdm" { print $3 }' "$ROOT/etc/passwd")
+	GDM_GID=$(awk -F: '$1 == "gdm" { print $4 }' "$ROOT/etc/passwd")
+	install -d -m 755 -o "${GDM_UID:-32}" -g "${GDM_GID:-32}" "$ROOT/var/lib/gdm"
+else
+	install -d -m 755 "$ROOT/var/lib/sddm"
+fi
 install -d -m 775 "$ROOT/var/lib/AccountsService"
 install -d -m 700 "$ROOT/var/lib/AccountsService/users"
 cat >"$ROOT/var/lib/AccountsService/users/xun" <<ACCOUNTS
@@ -235,7 +241,7 @@ grep -q '^PubkeyAuthentication' "$SSHD" || echo 'PubkeyAuthentication yes' >>"$S
 grep -q '^PasswordAuthentication' "$SSHD" || echo 'PasswordAuthentication yes' >>"$SSHD"
 
 # --- boot services -------------------------------------------------------
-# tty1 autologins xun; .bash_profile starts the selected desktop after dbus/elogind/polkit.
+# OpenRC local starts GDM after dbus, elogind and polkit; GDM autologins xun.
 for s in dbus elogind polkit local networkmanager bluetooth crond \
 	udev-postmount sshd chronyd; do
 	[ -x "$ROOT/etc/init.d/$s" ] || { echo "missing init script: $s" >&2; continue; }
