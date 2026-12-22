@@ -252,7 +252,39 @@ chown -R root:root "$ROOT/lib/firmware"
 if [ -n "${IMG:-}" ]; then
 	rm -f "$IMG"
 	truncate -s "${SIZE:-4G}" "$IMG"
-	mke2fs -q -t ext4 -L tapas_root -E root_owner=0:0 -d "$ROOT" -F "$IMG"
+	# lazy_itable_init/lazy_journal_init (mke2fs's default for ext4) leave
+	# the inode table and journal superblock not actually written -- a real
+	# block device's kernel driver finishes that lazily on first mount via
+	# a background thread. This kernel's jbd2 doesn't do that: the journal
+	# superblock here is just zero bytes, read back as "no valid journal
+	# superblock found" at mount time, even though e2fsck -fn right after
+	# mke2fs sees it as a normal pending-lazy-init filesystem, not damage.
+	#
+	# Separately, this kernel's base.config has
+	# "# CONFIG_CRYPTO_CRC32C is not set", so there is no crc32c crypto
+	# transform registered. mke2fs's default ext4 feature set enables
+	# metadata_csum (and 64bit), which checksums the superblock, inodes
+	# (including the journal inode) and group descriptors via crc32c
+	# through the crypto shash API. With no crc32c transform available,
+	# the kernel can't verify those checksums and treats the journal
+	# inode/superblock as invalid -- the same "no valid journal
+	# superblock found" / "Could not load journal inode" symptom.
+	#
+	# Force lazy init off and drop metadata_csum/64bit so the image is
+	# fully initialized and checksum-free at build time.
+	mke2fs -q -t ext4 -L tapas_root \
+		-E root_owner=0:0,lazy_itable_init=0,lazy_journal_init=0 \
+		-O ^metadata_csum,^64bit \
+		-d "$ROOT" -F "$IMG"
+	# Catch a bad build right here, before it ever reaches a device: a
+	# filesystem image that fails its own fsck immediately after creation
+	# means the bug is in this build step, not in a later download or
+	# fastboot transfer.
+	e2fsck -fn "$IMG" || {
+		echo "mke2fs just produced a filesystem that fails e2fsck -- not a download/flash problem, the image build itself is broken" >&2
+		exit 1
+	}
+	sha256sum "$IMG"
 	chown "$HOST_UID:$HOST_GID" "$IMG"
 fi
 
