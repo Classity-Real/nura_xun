@@ -26,7 +26,8 @@ tar -xzf "$BASE/rootfs-work/mini.tar.gz" -C "$ROOT"
 printf '%s\n' "$MIRROR/main" "$MIRROR/community" >"$ROOT/etc/apk/repositories"
 DESKTOP=${DESKTOP:-gnome-debloated}
 case "$DESKTOP" in
-	gnome|gnome-debloated) DESKTOP_FILE="$BASE/desktop-gnome.txt" ;;
+	gnome) DESKTOP_FILE="$BASE/desktop-gnome.txt" ;;
+	gnome-debloated) DESKTOP_FILE="$BASE/desktop-gnome-debloated.txt" ;;
 	kde) DESKTOP_FILE="$BASE/desktop-kde.txt" ;;
 	*) echo "Unsupported desktop selection: $DESKTOP" >&2; exit 1 ;;
 esac
