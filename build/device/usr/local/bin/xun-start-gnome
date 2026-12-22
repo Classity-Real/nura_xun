@@ -1,0 +1,18 @@
+#!/bin/sh
+# Direct GNOME Wayland session on the tty1 autologin; no GDM/display manager.
+[ "$(id -un)" = xun ] || exit 1
+[ "$(tty 2>/dev/null)" = /dev/tty1 ] || exit 1
+
+export XDG_SESSION_TYPE=wayland
+export XDG_CURRENT_DESKTOP=GNOME
+export DESKTOP_SESSION=gnome
+export GDK_BACKEND=wayland
+export QT_QPA_PLATFORM=wayland
+unset DISPLAY
+
+if [ -z "${XDG_RUNTIME_DIR:-}" ]; then
+	echo "elogind did not create XDG_RUNTIME_DIR; refusing to start GNOME." >&2
+	exec /bin/bash -l
+fi
+
+exec dbus-run-session -- /usr/bin/gnome-session --session=gnome
