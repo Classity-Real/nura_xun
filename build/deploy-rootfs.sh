@@ -33,9 +33,9 @@ cp -a "$ROOT/device/." /
 cp -a "$ROOT/ucm2/." /usr/share/alsa/ucm2/ 2>/dev/null || true
 chmod +x /etc/local.d/*.start /usr/local/bin/xun-plasmashell-recovery /usr/local/bin/xun-start-plasma /usr/local/bin/xun-start-gnome 2>/dev/null || true
 chown -R xun:xun /home/xun
-DESKTOP=$(cat /etc/xun/desktop 2>/dev/null || echo gnome-debloated)
+DESKTOP=$(cat /etc/xun/desktop 2>/dev/null || echo "GNOME (Debloated)")
 case "$DESKTOP" in
-	kde) rm -f /etc/local.d/50-gnome.start ;;
+	"KDE Plasma Desktop") rm -f /etc/local.d/50-gnome.start ;;
 	*) rm -f /etc/local.d/50-plasma.start /home/xun/.config/autostart/plasmashell.desktop ;;
 esac
 
