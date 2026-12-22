@@ -4,7 +4,6 @@ description="xun compressed-memory swap"
 
 depend() {
 	need localmount
-	before local
 }
 
 start() {
