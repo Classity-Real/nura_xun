@@ -31,6 +31,12 @@ case "$DESKTOP" in
 	"KDE Plasma Desktop") DESKTOP_FILE="$BASE/desktop-kde.txt" ;;
 	*) echo "Unsupported desktop selection: $DESKTOP" >&2; exit 1 ;;
 esac
+if [ "$DESKTOP" = "KDE Plasma Desktop" ]; then
+	SESSION=plasma
+else
+	SESSION=gnome
+fi
+
 test -s "$DESKTOP_FILE" || { echo "Missing desktop package manifest: $DESKTOP_FILE" >&2; exit 1; }
 PKGS=$( { sed -e 's/#.*//' -e 's/[[:space:]]*$//' "$BASE/install-packages.txt"
 	sed -e 's/#.*//' -e 's/[[:space:]]*$//' "$BASE/lang-packages.txt"
