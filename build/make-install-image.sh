@@ -1,5 +1,5 @@
 #!/bin/bash
-# Build a full Alpine + debloated KDE Plasma install image for the xun tablet.
+# Build an Alpine install image with the selected desktop for the xun tablet.
 #
 #   ./build/make-install-image.sh [out/xun-install.img] [size]
 #
@@ -26,6 +26,7 @@ IMG_REL=${IMG#"$BASE"/}
 docker run --rm --platform linux/arm64 \
 	-v "$BASE:/build" -w /build \
 	-e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
+	-e DESKTOP="${DESKTOP:-gnome-debloated}" \
 	-e IMG="/build/$IMG_REL" -e SIZE="$SIZE" \
 	${MIRROR:+-e MIRROR="$MIRROR"} \
 	alpine:3.24 /bin/sh /build/install-image-inner.sh
