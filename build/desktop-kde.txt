@@ -1,0 +1,21 @@
+# Existing lean KDE Plasma Wayland desktop.
+plasma-desktop
+plasma-workspace
+systemsettings
+plasma-nm
+plasma-pa
+bluedevil
+powerdevil
+kscreen
+kwin
+breeze
+breeze-icons
+polkit-kde-agent-1
+xdg-desktop-portal
+xdg-desktop-portal-kde
+qt6-qtvirtualkeyboard
+plasma-keyboard
+konsole
+dolphin
+kate
+firefox
