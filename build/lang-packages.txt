@@ -1,10 +1,3 @@
-# Minimal language packs only (2G image budget). Add more if space allows.
+# Minimal locale data; desktop-specific translations are selected by the image builder.
 glib-lang
-plasma-desktop-lang
-plasma-workspace-lang
-systemsettings-lang
-sddm-lang
-konsole-lang
-dolphin-lang
-kate-lang
 networkmanager-lang
