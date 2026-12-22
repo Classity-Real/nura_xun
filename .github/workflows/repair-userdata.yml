@@ -1,0 +1,164 @@
+name: Repair latest xun userdata image
+
+on:
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: xun-userdata-repair
+  cancel-in-progress: false
+
+jobs:
+  repair:
+    runs-on: namespace-profile-workshop
+    timeout-minutes: 90
+    steps:
+      - name: Find newest successful userdata image artifact
+        id: source
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const runs = await github.paginate(github.rest.actions.listWorkflowRuns, {
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              workflow_id: "image.yml",
+              branch: "main",
+              status: "completed",
+              per_page: 100
+            });
+            for (const run of runs) {
+              if (run.conclusion !== "success") continue;
+              const artifacts = await github.paginate(github.rest.actions.listWorkflowRunArtifacts, {
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                run_id: run.id,
+                per_page: 100
+              });
+              const artifact = artifacts.find(a =>
+                a.name === "xun-userdata-img" && !a.expired
+              );
+              if (artifact) {
+                core.info(`Selected successful image run #${run.run_number} (${run.id}), artifact ${artifact.name}`);
+                core.setOutput("run_id", String(run.id));
+                core.setOutput("run_number", String(run.run_number));
+                return;
+              }
+            }
+            core.setFailed("No non-expired xun-userdata-img artifact was found in the latest successful image workflow runs.");
+
+      - name: Download selected userdata artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: xun-userdata-img
+          repository: ${{ github.repository }}
+          run-id: ${{ steps.source.outputs.run_id }}
+          github-token: ${{ github.token }}
+          path: incoming
+
+      - name: Install filesystem and Android sparse tools
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y e2fsprogs android-sdk-libsparse-utils xz-utils
+          command -v e2fsck
+          command -v simg2img
+          command -v img2simg
+
+      - name: Inspect, repair and verify ext4 userdata
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p repaired
+          SPARSE_XZ="$(find incoming -type f -name 'xun-install.img.sparse.xz' -print -quit)"
+          test -n "$SPARSE_XZ" || { echo "::error::Compressed Android sparse userdata image is missing."; exit 1; }
+
+          echo "Source image run: #${{ steps.source.outputs.run_number }}" | tee repaired/REPAIR-REPORT.txt
+          echo "Source artifact: xun-userdata-img" | tee -a repaired/REPAIR-REPORT.txt
+          sha256sum "$SPARSE_XZ" | tee -a repaired/REPAIR-REPORT.txt
+
+          xz -T0 -dk "$SPARSE_XZ"
+          SPARSE="${SPARSE_XZ%.xz}"
+          python3 - "$SPARSE" <<'PY'
+          import os, struct, sys
+          path = sys.argv[1]
+          with open(path, "rb") as f:
+              h = f.read(28)
+          if len(h) != 28:
+              raise SystemExit("Sparse image header is truncated")
+          magic, major, minor, fh, ch, block, blocks, chunks, checksum = struct.unpack("<IHHHHIIII", h)
+          if magic != 0xED26FF3A:
+              raise SystemExit("Input is not an Android sparse image")
+          logical = block * blocks
+          if logical != 90 * 1024**3:
+              raise SystemExit(f"Unexpected logical image size: {logical} bytes")
+          print(f"Android sparse image verified: {logical / 1024**3:.2f} GiB logical")
+          PY
+
+          RAW="repaired/xun-install.img"
+          simg2img "$SPARSE" "$RAW"
+          test -s "$RAW"
+          echo "Converted Android sparse image to raw ext4 image." | tee -a repaired/REPAIR-REPORT.txt
+          du -h "$RAW" | tee -a repaired/REPAIR-REPORT.txt
+
+          echo "=== Initial filesystem diagnosis and automatic repair ===" | tee -a repaired/REPAIR-REPORT.txt
+          set +e
+          e2fsck -f -y "$RAW" 2>&1 | tee repaired/e2fsck-repair.log
+          FSCK_STATUS=${PIPESTATUS[0]}
+          set -e
+          echo "Initial e2fsck exit status: $FSCK_STATUS" | tee -a repaired/REPAIR-REPORT.txt
+
+          # e2fsck status bits 0-1 mean clean or corrected. If errors remain,
+          # try rebuilding the ext4 journal on this disposable image copy.
+          if (( FSCK_STATUS & 4 )); then
+            echo "Errors remain; attempting journal rebuild on the image copy." | tee -a repaired/REPAIR-REPORT.txt
+            tune2fs -O ^has_journal "$RAW"
+            e2fsck -f -y "$RAW" 2>&1 | tee repaired/e2fsck-no-journal.log
+            tune2fs -j "$RAW"
+            e2fsck -f -y "$RAW" 2>&1 | tee repaired/e2fsck-journal-rebuild.log
+          elif (( FSCK_STATUS > 3 )); then
+            echo "::error::e2fsck failed operationally (status $FSCK_STATUS); refusing to publish an unverified image."
+            exit "$FSCK_STATUS"
+          fi
+
+          echo "=== Final read-only verification ===" | tee -a repaired/REPAIR-REPORT.txt
+          set +e
+          e2fsck -f -n "$RAW" 2>&1 | tee repaired/e2fsck-verify.log
+          VERIFY_STATUS=${PIPESTATUS[0]}
+          set -e
+          echo "Final read-only e2fsck exit status: $VERIFY_STATUS" | tee -a repaired/REPAIR-REPORT.txt
+          if [ "$VERIFY_STATUS" -ne 0 ]; then
+            echo "::error::Filesystem is still not clean. Repaired image will not be published."
+            exit 1
+          fi
+
+          echo "=== Rebuild Android sparse image ===" | tee -a repaired/REPAIR-REPORT.txt
+          img2simg "$RAW" repaired/xun-install.img.sparse
+          python3 - <<'PY'
+          import os, struct
+          p = "repaired/xun-install.img.sparse"
+          with open(p, "rb") as f:
+              h = f.read(28)
+          magic, major, minor, fh, ch, block, blocks, chunks, checksum = struct.unpack("<IHHHHIIII", h)
+          if magic != 0xED26FF3A or block * blocks != 90 * 1024**3:
+              raise SystemExit("Rebuilt sparse image failed header/size validation")
+          print(f"Rebuilt Android sparse image: {block * blocks / 1024**3:.2f} GiB logical")
+          print(f"Physical sparse size: {os.path.getsize(p) / 1024**3:.2f} GiB")
+          PY
+          xz -T0 -6 repaired/xun-install.img.sparse
+          sha256sum repaired/xun-install.img.sparse.xz | tee -a repaired/REPAIR-REPORT.txt
+          echo "Filesystem check passed. Repaired sparse userdata image is ready for review." | tee -a repaired/REPAIR-REPORT.txt
+          rm -f "$RAW" "$SPARSE"
+
+      - name: Upload repaired userdata artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: xun-userdata-img-repaired
+          path: |
+            repaired/xun-install.img.sparse.xz
+            repaired/REPAIR-REPORT.txt
+            repaired/e2fsck-*.log
+          retention-days: 7
+          if-no-files-found: error
