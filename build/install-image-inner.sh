@@ -59,7 +59,7 @@ fi
 # Device overlay and selected desktop startup.
 cp -a "$BASE/device/." "$ROOT/"
 mkdir -p "$ROOT/etc/xun"
-printf '%s\\n' "$DESKTOP" >"$ROOT/etc/xun/desktop"
+printf '%s\n' "$DESKTOP" >"$ROOT/etc/xun/desktop"
 if [ "$DESKTOP" = kde ]; then
 	rm -f "$ROOT/etc/local.d/50-gnome.start"
 else
@@ -191,7 +191,7 @@ chmod 640 "$ROOT/etc/shadow" "$ROOT/etc/gshadow"
 install -d -m 755 "$ROOT/var/lib/sddm"
 install -d -m 775 "$ROOT/var/lib/AccountsService"
 install -d -m 700 "$ROOT/var/lib/AccountsService/users"
-cat >"$ROOT/var/lib/AccountsService/users/xun" <<'ACCOUNTS'
+cat >"$ROOT/var/lib/AccountsService/users/xun" <<ACCOUNTS
 [User]
 Session=$SESSION
 Icon=/home/xun/.face
