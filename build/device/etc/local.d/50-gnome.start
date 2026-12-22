@@ -1,0 +1,8 @@
+#!/bin/sh
+# Services required by the direct GNOME Wayland session.
+rc-service dbus start
+rc-service elogind start
+rc-service polkit start
+mkdir -p /run/systemd/seats
+rc-service chronyd start 2>/dev/null || true
+rc-service bluetooth start 2>/dev/null || true
