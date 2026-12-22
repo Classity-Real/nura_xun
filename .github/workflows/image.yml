@@ -157,11 +157,11 @@ jobs:
         run: ./build/build-xun.sh
 
       - name: Build xun ADSP sensor package
-        if: inputs.target != 'boot'
+        if: (inputs.target || 'userdata') != 'boot'
         run: ./build/sensors/build-hexagonrpcd.sh
 
       - name: Build Alpine 3.24 userdata image
-        if: inputs.target != 'boot'
+        if: (inputs.target || 'userdata') != 'boot'
         env:
           DESKTOP: ${{ inputs.desktop || 'GNOME (Debloated)' }}
         run: |
@@ -178,7 +178,7 @@ jobs:
           [ "$TARGET" = boot ] || test -s build/out/xun-install.img.sparse.xz
           {
             echo "Redmi Pad SE (xun) — Linux install image (target: $TARGET)"
-            echo "Desktop: ${{ inputs.desktop }}"
+            echo "Desktop: ${{ inputs.desktop || 'GNOME (Debloated)' }}"
             echo
             [ "$TARGET" = userdata ] || echo "touch driver: ${{ inputs.touch_driver }}"
             [ "$TARGET" = userdata ] || echo "boot-xun.img is included."
@@ -199,7 +199,7 @@ jobs:
           [ "$TARGET" = boot ] || ls -lh build/out/xun-install.img.sparse.xz
 
       - name: Upload boot image to GitHub Actions
-        if: inputs.target != 'userdata'
+        if: (inputs.target || 'userdata') != 'userdata'
         uses: actions/upload-artifact@v4
         with:
           name: xun-boot-img
@@ -210,7 +210,7 @@ jobs:
             build/out/FLASH-INSTRUCTIONS.txt
 
       - name: Upload userdata image to GitHub Actions
-        if: inputs.target != 'boot'
+        if: (inputs.target || 'userdata') != 'boot'
         uses: actions/upload-artifact@v4
         with:
           name: xun-userdata-img
@@ -221,7 +221,7 @@ jobs:
             build/out/FLASH-INSTRUCTIONS.txt
 
       - name: Upload boot image to Namespace storage
-        if: inputs.target != 'userdata'
+        if: (inputs.target || 'userdata') != 'userdata'
         uses: namespace-actions/upload-artifact@v1
         with:
           name: xun-boot-img-namespace
@@ -233,7 +233,7 @@ jobs:
             build/out/FLASH-INSTRUCTIONS.txt
 
       - name: Upload userdata image to Namespace storage
-        if: inputs.target != 'boot'
+        if: (inputs.target || 'userdata') != 'boot'
         uses: namespace-actions/upload-artifact@v1
         with:
           name: xun-userdata-img-namespace
