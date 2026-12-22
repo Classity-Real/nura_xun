@@ -2,6 +2,10 @@
 name: xun install image
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/image.yml
   workflow_dispatch:
     inputs:
       target:
@@ -44,13 +48,14 @@ concurrency:
 
 jobs:
   image:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[deploy-xun-userdata]')
     runs-on: namespace-profile-workshop
     timeout-minutes: 340
     env:
       KERNEL_URL: https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-7.2.1.tar.xz
       ALPINE_URL: https://dl-cdn.alpinelinux.org/alpine/v3.24
       MIRROR: https://dl-cdn.alpinelinux.org/alpine/v3.24
-      DESKTOP: ${{ inputs.desktop }}
+      DESKTOP: ${{ inputs.desktop || 'GNOME (Debloated)' }}
 
     steps:
       - name: Checkout repository
@@ -109,9 +114,9 @@ jobs:
           echo "Repository preflight passed."
 
       - name: Validate SSH public key
-        if: inputs.target != 'boot'
+        if: (inputs.target || 'userdata') != 'boot'
         env:
-          SSH_PUBKEY: ${{ inputs.ssh_pubkey }}
+          SSH_PUBKEY: ${{ inputs.ssh_pubkey || 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEBT3jGUaeaRbJxWi+WhpCBNBepavdb9A516BKA/mOMd temporary-xun-userdata-build' }}
         run: |
           set -euo pipefail
           [ -n "$SSH_PUBKEY" ] || { echo "::error::ssh_pubkey is required for userdata builds."; exit 1; }
@@ -146,9 +151,9 @@ jobs:
         run: ./build/mktplg.sh
 
       - name: Build kernel, xun device tree and boot image
-        if: inputs.target != 'userdata'
+        if: (inputs.target || 'userdata') != 'userdata'
         env:
-          TOUCH_DRIVER: ${{ inputs.touch_driver }}
+          TOUCH_DRIVER: ${{ inputs.touch_driver || 'reference' }}
         run: ./build/build-xun.sh
 
       - name: Build xun ADSP sensor package
@@ -158,7 +163,7 @@ jobs:
       - name: Build Alpine 3.24 userdata image
         if: inputs.target != 'boot'
         env:
-          DESKTOP: ${{ inputs.desktop }}
+          DESKTOP: ${{ inputs.desktop || 'GNOME (Debloated)' }}
         run: |
           set -euo pipefail
           rm -rf build/src build/work/kernel-out
@@ -168,7 +173,7 @@ jobs:
       - name: Validate images and write flash instructions
         run: |
           set -euo pipefail
-          TARGET="${{ inputs.target }}"
+          TARGET="${{ inputs.target || 'userdata' }}"
           [ "$TARGET" = userdata ] || test -s build/out/boot-xun.img
           [ "$TARGET" = boot ] || test -s build/out/xun-install.img.sparse.xz
           {
