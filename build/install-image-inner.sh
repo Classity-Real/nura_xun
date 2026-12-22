@@ -48,7 +48,7 @@ else
 fi
 
 # --- board files ---------------------------------------------------------
-# Device overlay (SDDM autologin, Plasma local.d, firmware hooks, sensors).
+# Device overlay (direct Plasma autologin, local.d, firmware hooks, sensors).
 cp -a "$BASE/device/." "$ROOT/"
 chmod 755 "$ROOT"/etc/local.d/*.start "$ROOT"/usr/local/bin/time-sync \
 	"$ROOT"/usr/local/bin/xun-plasmashell-recovery \
@@ -167,6 +167,7 @@ PAM
 done
 
 chown -R 1000:1000 "$ROOT/home/xun"
+chmod 644 "$ROOT/home/xun/.bash_profile"
 chmod 700 "$ROOT/root"
 chmod 640 "$ROOT/etc/shadow" "$ROOT/etc/gshadow"
 
@@ -203,7 +204,7 @@ grep -q '^PubkeyAuthentication' "$SSHD" || echo 'PubkeyAuthentication yes' >>"$S
 grep -q '^PasswordAuthentication' "$SSHD" || echo 'PasswordAuthentication yes' >>"$SSHD"
 
 # --- boot services -------------------------------------------------------
-# SDDM is started from local.d/50-plasma.start after dbus/elogind/polkit.
+# tty1 autologins xun; .bash_profile starts Plasma after dbus/elogind/polkit.
 for s in dbus elogind polkit local networkmanager bluetooth crond \
 	udev-postmount sshd chronyd; do
 	[ -x "$ROOT/etc/init.d/$s" ] || { echo "missing init script: $s" >&2; continue; }
