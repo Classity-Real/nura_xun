@@ -14,7 +14,7 @@ concurrency:
 jobs:
   repair:
     runs-on: namespace-profile-workshop
-    timeout-minutes: 90
+    timeout-minutes: 120
     steps:
       - name: Find newest successful userdata image artifact
         id: source
@@ -37,17 +37,15 @@ jobs:
                 run_id: run.id,
                 per_page: 100
               });
-              const artifact = artifacts.find(a =>
-                a.name === "xun-userdata-img" && !a.expired
-              );
+              const artifact = artifacts.find(a => a.name === "xun-userdata-img" && !a.expired);
               if (artifact) {
-                core.info(`Selected successful image run #${run.run_number} (${run.id}), artifact ${artifact.name}`);
+                core.info(`Selected successful image run #${run.run_number} (${run.id})`);
                 core.setOutput("run_id", String(run.id));
                 core.setOutput("run_number", String(run.run_number));
                 return;
               }
             }
-            core.setFailed("No non-expired xun-userdata-img artifact was found in the latest successful image workflow runs.");
+            core.setFailed("No non-expired userdata artifact was found in a successful image run.");
 
       - name: Download selected userdata artifact
         uses: actions/download-artifact@v4
@@ -58,16 +56,28 @@ jobs:
           github-token: ${{ github.token }}
           path: incoming
 
-      - name: Install filesystem and Android sparse tools
+      - name: Install sparse tools and build current e2fsprogs
+        shell: bash
         run: |
           set -euo pipefail
           sudo apt-get update
-          sudo apt-get install -y e2fsprogs android-sdk-libsparse-utils xz-utils
-          command -v e2fsck
+          sudo apt-get install -y build-essential wget ca-certificates pkg-config \
+            android-sdk-libsparse-utils xz-utils
+          cd "$RUNNER_TEMP"
+          wget -q https://downloads.sourceforge.net/project/e2fsprogs/e2fsprogs/v1.47.4/e2fsprogs-1.47.4.tar.gz
+          tar -xzf e2fsprogs-1.47.4.tar.gz
+          cd e2fsprogs-1.47.4
+          ./configure --prefix=/opt/e2fsprogs --disable-nls
+          make -j"$(nproc)"
+          sudo make install
+          echo "/opt/e2fsprogs/sbin" >> "$GITHUB_PATH"
+          echo "/opt/e2fsprogs/bin" >> "$GITHUB_PATH"
+          /opt/e2fsprogs/sbin/e2fsck -V
+          /opt/e2fsprogs/sbin/tune2fs -V || true
           command -v simg2img
           command -v img2simg
 
-      - name: Inspect, repair and verify ext4 userdata
+      - name: Diagnose and repair ext4 userdata image
         shell: bash
         run: |
           set -euo pipefail
@@ -76,65 +86,55 @@ jobs:
           test -n "$SPARSE_XZ" || { echo "::error::Compressed Android sparse userdata image is missing."; exit 1; }
 
           echo "Source image run: #${{ steps.source.outputs.run_number }}" | tee repaired/REPAIR-REPORT.txt
-          echo "Source artifact: xun-userdata-img" | tee -a repaired/REPAIR-REPORT.txt
           sha256sum "$SPARSE_XZ" | tee -a repaired/REPAIR-REPORT.txt
-
           xz -T0 -dk "$SPARSE_XZ"
           SPARSE="${SPARSE_XZ%.xz}"
+
           python3 - "$SPARSE" <<'PY'
-          import os, struct, sys
-          path = sys.argv[1]
-          with open(path, "rb") as f:
+          import struct, sys
+          with open(sys.argv[1], "rb") as f:
               h = f.read(28)
           if len(h) != 28:
               raise SystemExit("Sparse image header is truncated")
           magic, major, minor, fh, ch, block, blocks, chunks, checksum = struct.unpack("<IHHHHIIII", h)
-          if magic != 0xED26FF3A:
-              raise SystemExit("Input is not an Android sparse image")
-          logical = block * blocks
-          if logical != 90 * 1024**3:
-              raise SystemExit(f"Unexpected logical image size: {logical} bytes")
-          print(f"Android sparse image verified: {logical / 1024**3:.2f} GiB logical")
+          if magic != 0xED26FF3A or block * blocks != 90 * 1024**3:
+              raise SystemExit("Invalid Android sparse header or unexpected logical size")
+          print(f"Validated {block * blocks / 1024**3:.2f} GiB Android sparse image")
           PY
 
           RAW="repaired/xun-install.img"
           simg2img "$SPARSE" "$RAW"
           test -s "$RAW"
-          echo "Converted Android sparse image to raw ext4 image." | tee -a repaired/REPAIR-REPORT.txt
+          echo "Raw ext4 image materialized." | tee -a repaired/REPAIR-REPORT.txt
           du -h "$RAW" | tee -a repaired/REPAIR-REPORT.txt
 
-          echo "=== Initial filesystem diagnosis and automatic repair ===" | tee -a repaired/REPAIR-REPORT.txt
+          echo "=== Filesystem feature inspection ===" | tee -a repaired/REPAIR-REPORT.txt
+          /opt/e2fsprogs/sbin/dumpe2fs -h "$RAW" 2>&1 | tee repaired/filesystem-header.log
+          grep -E 'Filesystem features|Filesystem state|Journal inode|Block count|Block size' repaired/filesystem-header.log | tee -a repaired/REPAIR-REPORT.txt
+
+          echo "=== Automatic ext4 repair with e2fsprogs 1.47.4 ===" | tee -a repaired/REPAIR-REPORT.txt
           set +e
-          e2fsck -f -y "$RAW" 2>&1 | tee repaired/e2fsck-repair.log
+          /opt/e2fsprogs/sbin/e2fsck -f -y "$RAW" 2>&1 | tee repaired/e2fsck-repair.log
           FSCK_STATUS=${PIPESTATUS[0]}
           set -e
-          echo "Initial e2fsck exit status: $FSCK_STATUS" | tee -a repaired/REPAIR-REPORT.txt
-
-          # e2fsck status bits 0-1 mean clean or corrected. If errors remain,
-          # try rebuilding the ext4 journal on this disposable image copy.
-          if (( FSCK_STATUS & 4 )); then
-            echo "Errors remain; attempting journal rebuild on the image copy." | tee -a repaired/REPAIR-REPORT.txt
-            tune2fs -O ^has_journal "$RAW"
-            e2fsck -f -y "$RAW" 2>&1 | tee repaired/e2fsck-no-journal.log
-            tune2fs -j "$RAW"
-            e2fsck -f -y "$RAW" 2>&1 | tee repaired/e2fsck-journal-rebuild.log
-          elif (( FSCK_STATUS > 3 )); then
-            echo "::error::e2fsck failed operationally (status $FSCK_STATUS); refusing to publish an unverified image."
+          echo "Repair e2fsck exit status: $FSCK_STATUS" | tee -a repaired/REPAIR-REPORT.txt
+          if (( FSCK_STATUS > 3 )); then
+            echo "::error::Filesystem repair did not complete cleanly. No journal features will be stripped and no repaired artifact will be published."
             exit "$FSCK_STATUS"
           fi
 
-          echo "=== Final read-only verification ===" | tee -a repaired/REPAIR-REPORT.txt
+          echo "=== Independent read-only verification ===" | tee -a repaired/REPAIR-REPORT.txt
           set +e
-          e2fsck -f -n "$RAW" 2>&1 | tee repaired/e2fsck-verify.log
+          /opt/e2fsprogs/sbin/e2fsck -f -n "$RAW" 2>&1 | tee repaired/e2fsck-verify.log
           VERIFY_STATUS=${PIPESTATUS[0]}
           set -e
-          echo "Final read-only e2fsck exit status: $VERIFY_STATUS" | tee -a repaired/REPAIR-REPORT.txt
+          echo "Read-only verification exit status: $VERIFY_STATUS" | tee -a repaired/REPAIR-REPORT.txt
           if [ "$VERIFY_STATUS" -ne 0 ]; then
-            echo "::error::Filesystem is still not clean. Repaired image will not be published."
+            echo "::error::Filesystem is not clean after repair; refusing to publish."
             exit 1
           fi
 
-          echo "=== Rebuild Android sparse image ===" | tee -a repaired/REPAIR-REPORT.txt
+          echo "=== Rebuild Android sparse output ===" | tee -a repaired/REPAIR-REPORT.txt
           img2simg "$RAW" repaired/xun-install.img.sparse
           python3 - <<'PY'
           import os, struct
@@ -143,16 +143,16 @@ jobs:
               h = f.read(28)
           magic, major, minor, fh, ch, block, blocks, chunks, checksum = struct.unpack("<IHHHHIIII", h)
           if magic != 0xED26FF3A or block * blocks != 90 * 1024**3:
-              raise SystemExit("Rebuilt sparse image failed header/size validation")
-          print(f"Rebuilt Android sparse image: {block * blocks / 1024**3:.2f} GiB logical")
-          print(f"Physical sparse size: {os.path.getsize(p) / 1024**3:.2f} GiB")
+              raise SystemExit("Rebuilt sparse image failed validation")
+          print(f"Output logical size: {block * blocks / 1024**3:.2f} GiB")
+          print(f"Output physical size: {os.path.getsize(p) / 1024**3:.2f} GiB")
           PY
           xz -T0 -6 repaired/xun-install.img.sparse
           sha256sum repaired/xun-install.img.sparse.xz | tee -a repaired/REPAIR-REPORT.txt
-          echo "Filesystem check passed. Repaired sparse userdata image is ready for review." | tee -a repaired/REPAIR-REPORT.txt
+          echo "Filesystem repair and verification passed." | tee -a repaired/REPAIR-REPORT.txt
           rm -f "$RAW" "$SPARSE"
 
-      - name: Upload repaired userdata artifact
+      - name: Upload verified repaired userdata artifact
         uses: actions/upload-artifact@v4
         with:
           name: xun-userdata-img-repaired
@@ -160,5 +160,6 @@ jobs:
             repaired/xun-install.img.sparse.xz
             repaired/REPAIR-REPORT.txt
             repaired/e2fsck-*.log
+            repaired/filesystem-header.log
           retention-days: 7
           if-no-files-found: error
