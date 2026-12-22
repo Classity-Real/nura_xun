@@ -10,9 +10,9 @@ export GDK_BACKEND=wayland
 export QT_QPA_PLATFORM=wayland
 unset DISPLAY
 
-if [ -z "${XDG_RUNTIME_DIR:-}" ]; then
-	echo "elogind did not create XDG_RUNTIME_DIR; refusing to start GNOME." >&2
-	exec /bin/bash -l
-fi
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/1000}"
+mkdir -p "$XDG_RUNTIME_DIR"
+chown xun:xun "$XDG_RUNTIME_DIR"
+chmod 700 "$XDG_RUNTIME_DIR"
 
 exec dbus-run-session -- /usr/bin/gnome-session --session=gnome
