@@ -1,0 +1,14 @@
+# Debloated GNOME for the Redmi Pad SE: core shell, settings, file manager and terminal.
+gnome-shell
+gnome-session
+gnome-settings-daemon
+gnome-control-center
+nautilus
+gnome-terminal
+gnome-keyring
+gnome-backgrounds
+gnome-themes-extra
+polkit-gnome
+xdg-desktop-portal
+xdg-desktop-portal-gnome
+firefox
