@@ -6,13 +6,13 @@
 # The rootfs is installed inside an aarch64 Alpine container so package
 # scripts run natively (the host needs Docker and a registered qemu-aarch64
 # binfmt entry), then wrapped in a sparse ext4 image labelled tapas_root.
-# Default size is 4G (Plasma+deps install ~2.7G; 2G is too small).
-# /sbin/init still grows the filesystem on first boot if userdata is larger.
+# Default size is 90 GiB so the flashed ext4 filesystem already fits the xun Linux partition.
+# The backing file is sparse; only populated filesystem blocks consume build storage.
 set -eu
 cd "$(dirname "$0")"
 BASE=$PWD
 IMG=${1:-$BASE/out/xun-install.img}
-SIZE=${2:-4G}
+SIZE=${2:-90G}
 
 if ! docker run --rm --platform linux/arm64 alpine:3.24 uname -m 2>/dev/null |
 	grep -q aarch64; then
