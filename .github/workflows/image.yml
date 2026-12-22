@@ -17,11 +17,11 @@ on:
         description: "Desktop environment for the userdata image"
         required: true
         type: choice
-        default: gnome-debloated
+        default: GNOME (Debloated)
         options:
-          - gnome
-          - gnome-debloated
-          - kde
+          - GNOME
+          - GNOME (Debloated)
+          - KDE Plasma Desktop
       ssh_pubkey:
         description: "SSH public key (contents of ~/.ssh/id_ed25519.pub) - required unless target is 'boot'"
         required: false
