@@ -51,7 +51,7 @@ fi
 # Device overlay (direct Plasma autologin, local.d, firmware hooks, sensors).
 cp -a "$BASE/device/." "$ROOT/"
 chmod 755 "$ROOT"/etc/local.d/*.start "$ROOT"/usr/local/bin/time-sync \
-	"$ROOT"/usr/local/bin/xun-plasmashell-recovery \
+	"$ROOT"/usr/local/bin/xun-plasmashell-recovery "$ROOT"/usr/local/bin/xun-start-plasma \
 	"$ROOT"/usr/bin/xun-sensors 2>/dev/null || true
 
 mkdir -p "$ROOT/usr/share/alsa/ucm2"
