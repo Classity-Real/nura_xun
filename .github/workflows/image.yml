@@ -1,5 +1,6 @@
 # Build a complete xun install image using firmware already present in the repository.
 # A tagged push runs the default userdata-only deployment.
+# The userdata image includes xun zram, memory-pressure tuning and pstore capture.
 name: xun install image
 
 on:
