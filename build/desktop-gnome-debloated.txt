@@ -7,7 +7,6 @@ nautilus
 gnome-terminal
 gnome-keyring
 gnome-backgrounds
-gnome-themes-extra
 polkit-gnome
 xdg-desktop-portal
 xdg-desktop-portal-gnome
