@@ -26,7 +26,7 @@ IMG_REL=${IMG#"$BASE"/}
 docker run --rm --platform linux/arm64 \
 	-v "$BASE:/build" -w /build \
 	-e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
-	-e DESKTOP="${DESKTOP:-gnome-debloated}" \
+	-e DESKTOP="${DESKTOP:-GNOME (Debloated)}" \
 	-e IMG="/build/$IMG_REL" -e SIZE="$SIZE" \
 	${MIRROR:+-e MIRROR="$MIRROR"} \
 	alpine:3.24 /bin/sh /build/install-image-inner.sh
