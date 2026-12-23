@@ -35,8 +35,8 @@
 		echo "charger attached; releasing gadget pull-up for DPDM: $(date)" >>"$LOG"
 		if echo "" >"$G/UDC" 2>>"$LOG"; then
 			# BQ2589X forced-DPDM polling can take up to 500 ms per pass;
-			# allow the attach pass and one retry to finish.
-			sleep 1.5
+			# allow the attach pass and one retry (up to 500 ms each) to finish.
+			sleep 2
 			if [ -e "/sys/class/udc/$udc" ]; then
 				echo "$udc" >"$G/UDC" 2>>"$LOG" &&
 					echo "restored gadget binding: $udc" >>"$LOG"
