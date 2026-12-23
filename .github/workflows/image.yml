@@ -1,6 +1,7 @@
 # Build a complete xun install image using firmware already present in the repository.
 # A tagged push runs the default userdata-only deployment.
 # The userdata image includes xun zram, memory-pressure tuning and pstore capture.
+# Rollback deployment: build from the restored pre-OTG/charging/MTP main baseline.
 name: xun install image
 
 on:
@@ -258,10 +259,10 @@ jobs:
         if: (inputs.target || 'userdata') != 'boot'
         uses: namespace-actions/upload-artifact@v1
         with:
-          name: xun-userdata-img-namespace
-          retention-days: 2
-          compression-level: 0
-          if-no-files-found: error
-          path: |
-            build/out/xun-install.img.sparse.xz
-            build/out/FLASH-INSTRUCTIONS.txt
+            name: xun-userdata-img-namespace
+            retention-days: 2
+            compression-level: 0
+            if-no-files-found: error
+            path: |
+              build/out/xun-install.img.sparse.xz
+              build/out/FLASH-INSTRUCTIONS.txt
