@@ -394,9 +394,11 @@ slink /sbin/telnetd /bin/busybox-extras 777 0 0
 file /sbin/e2fsck $E2FSCK 755 0 0
 EOF
 # Include the shared libraries extracted with e2fsprogs and util-linux.
+echo 'dir /usr 755 0 0' >>"$WORK/initramfs.list"
 while IFS= read -r d; do
 	rel=${d#"$E2FS_ROOT"}
 	[ "$rel" = "$d" ] && continue
+	[ "$rel" = /lib ] && continue
 	echo "dir $rel 755 0 0" >>"$WORK/initramfs.list"
 done < <(find "$E2FS_ROOT/lib" "$E2FS_ROOT/usr/lib" -type d 2>/dev/null | sort)
 while IFS= read -r f; do
