@@ -83,6 +83,29 @@ input limit from the chip's 1.5 A MaxCharge default to 2 A. With the 3.6 A cell
 current from the DTS this draws the full 18 W from a 9 V / 2 A adapter (about
 16 W reaches the cell; the rest covers conversion losses and the system load).
 
+## USB gadget coordination
+
+The USB serial/ECM gadget shares the D+/D- data path with the charger
+controller. When the gadget pull-up remains asserted during cable attach, it
+can interfere with BC1.2 / Quick Charge detection and leave the charger at
+its conservative 500 mA unknown-source limit.
+
+The rootfs now starts `/etc/local.d/75-usb-dpdm.start`. On a new VBUS attach
+it temporarily clears the configfs gadget's `UDC` binding (releasing the
+pull-up), holds it disconnected for 2 seconds so the BQ2589X detection pass
+and retry can finish, then restores the same UDC. It does not unbind or reset
+the DWC3 controller. The existing `80-usb-reconnect.start` watchdog observes
+`/run/xun-usb-dpdm.lock` and will not race the charger-detection window.
+
+A charger already present during boot is not needlessly disconnected: the
+initramfs leaves the gadget unbound while the charger driver performs its
+initial detection, before rootfs-init binds the gadget.
+
+This is a Linux-side coordination fix, not USB-PD/PPS negotiation. Expected
+limits remain SDP 5 V/500 mA, DCP 5 V/2 A, CC-advertised current up to 5 V/3 A,
+and QC2/3 up to 9 V/2 A (18 W). The SC2150 PD controller is not used because
+it does not respond on I2C in the current bring-up.
+
 With a QC adapter attached, `usb_type` still reports `DCP` — the power-supply
 class has no separate HVDCP value — but the input limit and the charger
 registers show the negotiation:
