@@ -280,11 +280,50 @@ grep -q 'sm6225-xiaomi-xun.dtb' "$SRC/$DTS_DIR/Makefile" ||
 	echo 'dtb-$(CONFIG_ARCH_QCOM) += sm6225-xiaomi-xun.dtb' >>"$SRC/$DTS_DIR/Makefile"
 
 # --- initramfs ------------------------------------------------------------
+# The upstream Tapas init locates root by the ext4 filesystem label
+# "tapas_root". xun uses a dedicated GPT partition name instead, so generate
+# an xun-specific init that selects the partition whose GPT PARTLABEL is
+# "Linux". Keep the upstream USB recovery shell and SD-image fallback intact.
 BUSYBOX=$ROOT/tools/bin/busybox.static
+INIT_XUN=$WORK/init-xun
+python3 - "$ROOT/tapas-bringup/initramfs/init" "$INIT_XUN" <<'PYINIT'
+import re
+import sys
+
+source, output = sys.argv[1:]
+text = open(source, encoding="utf-8").read()
+marker = "# xun: select root by GPT PARTLABEL=Linux"
+if marker not in text:
+    pattern = r"(?ms)^find_root\\(\\) \\{\\n.*?^\\}\\n"
+    replacement = """# xun: select root by GPT PARTLABEL=Linux
+find_root() {
+\tfor b in /sys/class/block/*; do
+\t\t[ -b "/dev/${b##*/}" ] || continue
+\t\tpart=$(sed -n 's/^PARTNAME=//p' "$b/uevent")
+\t\t[ "$part" = Linux ] || continue
+\t\troot=/dev/${b##*/}
+\t\treturn 0
+\tdone
+\treturn 1
+}
+"""
+    text, count = re.subn(pattern, replacement, text, count=1)
+    if count != 1:
+        raise SystemExit("could not locate the upstream find_root() function")
+text = text.replace(
+    'log "no filesystem labelled tapas_root"',
+    'log "no usable root partition with GPT PARTLABEL=Linux or SD root image"'
+)
+open(output, "w", encoding="utf-8").write(text)
+PYINIT
+grep -q 'xun: select root by GPT PARTLABEL=Linux' "$INIT_XUN" || {
+\techo "xun initramfs root selector was not generated" >&2
+\texit 1
+}
 cat >"$WORK/initramfs.list" <<EOF
 dir /bin 755 0 0
 file /bin/busybox $BUSYBOX 755 0 0
-file /init $ROOT/tapas-bringup/initramfs/init 755 0 0
+file /init $INIT_XUN 755 0 0
 dir /dev 755 0 0
 nod /dev/console 600 0 0 c 5 1
 EOF
