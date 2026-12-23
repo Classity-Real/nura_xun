@@ -3,12 +3,15 @@
 #
 # The dwc3 gadget does not always re-arm its pull-up after the cable has been
 # removed while Linux is running; the host then sees no new USB device even
-# though the tablet is alive.  Watch the UDC state and rebound it after a few
-# seconds without a configured link.  Re-apply the ECM address and DHCP
+# though the tablet is alive. Watch the UDC state and rebound it after a few
+# seconds without a configured link. Re-apply the ECM address and DHCP
 # server as well, because usb0 may be recreated by the rebind.
 (
 	while :; do
 		sleep 2
+
+		# The charger-detection worker owns the pull-up during this window.
+		[ -e /run/xun-usb-dpdm.lock ] && { miss=0; continue; }
 
 		udc=$(ls /sys/class/udc 2>/dev/null | head -n1)
 		[ -n "$udc" ] || continue
@@ -21,6 +24,9 @@
 
 		G=/sys/kernel/config/usb_gadget/g1
 		[ -d "$G" ] || continue
+		# Re-check immediately before rebinding; DPDM may have started
+		# while the UDC state was being inspected.
+		[ -e /run/xun-usb-dpdm.lock ] && continue
 		echo "" >"$G/UDC" 2>/dev/null
 		sleep 0.2
 		echo "$udc" >"$G/UDC" 2>/dev/null
