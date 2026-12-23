@@ -1,0 +1,66 @@
+#!/bin/sh
+# Catch a half-broken userdata filesystem early and repair it automatically.
+#
+# The known failure mode on this port is "EXT4-fs error" / "JBD2: no valid
+# journal superblock found" style corruption: the kernel often mounts the
+# root filesystem anyway (errors=continue-ish behavior) instead of refusing
+# outright, so the device boots but keeps running on a damaged filesystem
+# until something it touches is actually missing or wrong. Catch that here,
+# before the rest of local.d and the desktop session start doing real I/O.
+#
+# e2fsck should not run against a filesystem mounted read-write; remount
+# root read-only first so the check is safe, then remount read-write again
+# once it's done (or reboot, if e2fsck says the fix needs one).
+log() { echo "userdata-checkup: $*" >/dev/kmsg 2>/dev/null; }
+
+rootdev=$(awk '$2 == "/" { print $1; exit }' /proc/mounts)
+case "$rootdev" in
+/dev/root|"") rootdev=/dev/disk/by-label/tapas_root ;;
+esac
+[ -b "$rootdev" ] || { log "could not resolve root device, skipping"; exit 0; }
+
+# dmesg carries this boot's kernel log (and, on this image, pstore keeps the
+# previous one too) -- look for the actual corruption signatures rather than
+# guessing from uptime or a flag file.
+if ! dmesg | grep -qiE \
+	'EXT4-fs error|EXT4-fs.*Remounting filesystem read-only|JBD2: no valid journal superblock|JBD2: .*recovery failed|Delayed block allocation failed|Corrupt (dir|extent) block'
+then
+	exit 0
+fi
+
+log "filesystem error signature found on this boot, checking $rootdev"
+
+if ! mount -o remount,ro / 2>/dev/null; then
+	log "could not remount / read-only, skipping repair this boot"
+	exit 0
+fi
+
+e2fsck -fp "$rootdev" >/tmp/userdata-checkup.e2fsck.log 2>&1
+rc=$?
+cat /tmp/userdata-checkup.e2fsck.log >/dev/kmsg 2>/dev/null
+
+if [ "$rc" -ge 4 ]; then
+	# e2fsck couldn't fix it in preen mode (rc bit 4: uncorrected errors).
+	# Don't loop retrying automatically -- leave it read-only and log
+	# loudly so this is visible on the console/serial/telnet instead of
+	# silently eating writes.
+	log "e2fsck could not fully repair $rootdev (exit $rc), leaving / read-only -- needs manual e2fsck -fy over serial/telnet"
+	exit 0
+fi
+
+if [ "$rc" -ge 2 ]; then
+	# rc bit 2: a reboot is required (e2fsck changed something that is
+	# unsafe to use without restarting, e.g. the filesystem was mounted).
+	log "e2fsck repaired $rootdev (exit $rc), rebooting to pick it up cleanly"
+	sync
+	reboot
+	exit 0
+fi
+
+if mount -o remount,rw / 2>/dev/null; then
+	log "e2fsck finished (exit $rc), / back to read-write"
+else
+	log "e2fsck finished (exit $rc) but remount,rw failed -- rebooting"
+	sync
+	reboot
+fi

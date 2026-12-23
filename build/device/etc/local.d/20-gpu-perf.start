@@ -1,0 +1,43 @@
+#!/bin/sh
+# Reduce GPU/CPU scaling latency that shows up as stutter on this SoC.
+#
+# The Adreno 610's devfreq governor (simple_ondemand) and the CPU's
+# schedutil governor are both correct choices for a battery-powered tablet,
+# but their defaults are tuned conservatively for power, not latency: a slow
+# devfreq polling interval means a sudden GPU load spike (opening an app,
+# a scroll fling) runs a few frames at the old, too-low clock before the
+# governor notices and ramps up, which reads as stutter/jank rather than
+# a sustained performance problem. None of this raises a sustained clock
+# floor or disables power saving at idle -- it only makes both governors
+# react faster to load that is already happening.
+log() { echo "gpu-perf: $*" >/dev/kmsg 2>/dev/null; }
+
+for gov in /sys/class/devfreq/*/governor; do
+	[ -f "$gov" ] || continue
+	dir=$(dirname "$gov")
+	name=$(cat "$dir/name" 2>/dev/null || basename "$dir")
+	case "$name" in
+	*gpu*|*kgsl*|*.gpu*) ;;
+	*) continue ;;
+	esac
+	# Default simple_ondemand polling is usually 50ms; 10ms lets the GPU
+	# clock react within roughly one frame at 90-120Hz instead of several.
+	[ -w "$dir/polling_interval" ] && echo 10 >"$dir/polling_interval" 2>/dev/null
+	log "tuned GPU devfreq polling interval on $dir"
+done
+
+for policy in /sys/devices/system/cpu/cpufreq/policy*; do
+	[ -d "$policy" ] || continue
+	gov=$(cat "$policy/scaling_governor" 2>/dev/null)
+	[ "$gov" = "schedutil" ] || continue
+	# schedutil's rate limits default to roughly the cpufreq driver's
+	# transition latency, which on qcom-cpufreq-hw can be a few ms more
+	# than it needs to be for a tablet UI. Lowering them just makes
+	# schedutil check more often; it does not change what frequency it
+	# picks.
+	for f in up_rate_limit_us down_rate_limit_us; do
+		p="$policy/schedutil/$f"
+		[ -w "$p" ] && echo 500 >"$p" 2>/dev/null
+	done
+done
+log "tuned schedutil rate limits"
