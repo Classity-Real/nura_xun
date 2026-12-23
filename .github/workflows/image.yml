@@ -1,5 +1,5 @@
 # Build a complete xun install image using firmware already present in the repository.
-# A tagged push runs the default userdata-only deployment.
+# A [deploy-xun-charging] push builds both boot/kernel and userdata for charging changes.
 # The userdata image includes xun zram, memory-pressure tuning and pstore capture.
 # Rollback deployment: build from the restored pre-OTG/charging/MTP main baseline.
 name: xun install image
