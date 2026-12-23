@@ -144,6 +144,25 @@ file "$TELNETD_ROOT/bin/busybox-extras" | grep -Eq 'ARM aarch64|ARM64|AArch64' |
 test -e "$TELNETD_ROOT/lib/ld-musl-aarch64.so.1"
 test -e "$TELNETD_ROOT/lib/libc.musl-aarch64.so.1"
 
+# Full ext4 repair utility for the initramfs. e2fsck is dynamically linked;
+# stage its runtime libraries so repair is available before Linux is mounted.
+E2FS_ROOT=$ROOT/tools/e2fsck-root
+mkdir -p "$E2FS_ROOT"
+if [ ! -x "$E2FS_ROOT/sbin/e2fsck" ]; then
+	for name in e2fsprogs e2fsprogs-libs util-linux-libs; do
+		pkg=$(alpine_pkg aarch64 "$name")
+		[ -n "$pkg" ] || { echo "could not find aarch64 $name on $ALPINE_URL" >&2; exit 1; }
+		fetch "$ALPINE_URL/main/aarch64/$pkg" "$ROOT/tools/$name.apk"
+		tar -xzf "$ROOT/tools/$name.apk" -C "$E2FS_ROOT"
+	done
+fi
+[ -x "$E2FS_ROOT/sbin/e2fsck" ] || { echo "e2fsck missing from initramfs staging tree" >&2; exit 1; }
+file "$E2FS_ROOT/sbin/e2fsck" | grep -Eq 'ARM aarch64|ARM64|AArch64' || {
+	echo "e2fsck is not an aarch64 binary" >&2
+	file "$E2FS_ROOT/sbin/e2fsck" >&2
+	exit 1
+}
+
 fetch "$ALPINE_URL/main/x86_64/$(alpine_pkg x86_64 apk-tools-static)" \
 	"$ROOT/rootfs-work/apk-tools.apk"
 if [ ! -s "$ROOT/rootfs-work/mini.tar.gz" ]; then
