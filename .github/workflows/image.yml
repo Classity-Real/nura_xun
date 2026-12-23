@@ -52,7 +52,7 @@ concurrency:
 
 jobs:
   image:
-    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[deploy-xun-userdata]')
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[deploy-xun-charging]') || contains(github.event.head_commit.message, '[deploy-xun-userdata]')
     runs-on: namespace-profile-workshop
     timeout-minutes: 340
     env:
@@ -118,7 +118,7 @@ jobs:
           echo "Repository preflight passed."
 
       - name: Validate SSH public key
-        if: (inputs.target || 'userdata') != 'boot'
+        if: (inputs.target || (github.event_name == 'push' && contains(github.event.head_commit.message, '[deploy-xun-charging]') && 'both') || 'userdata') != 'boot'
         env:
           SSH_PUBKEY: ${{ inputs.ssh_pubkey || 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEBT3jGUaeaRbJxWi+WhpCBNBepavdb9A516BKA/mOMd temporary-xun-userdata-build' }}
         run: |
@@ -155,17 +155,17 @@ jobs:
         run: ./build/mktplg.sh
 
       - name: Build kernel, xun device tree and boot image
-        if: (inputs.target || 'userdata') != 'userdata'
+        if: (inputs.target || (github.event_name == 'push' && contains(github.event.head_commit.message, '[deploy-xun-charging]') && 'both') || 'userdata') != 'userdata'
         env:
           TOUCH_DRIVER: ${{ inputs.touch_driver || 'reference' }}
         run: ./build/build-xun.sh
 
       - name: Build xun ADSP sensor package
-        if: (inputs.target || 'userdata') != 'boot'
+        if: (inputs.target || (github.event_name == 'push' && contains(github.event.head_commit.message, '[deploy-xun-charging]') && 'both') || 'userdata') != 'boot'
         run: ./build/sensors/build-hexagonrpcd.sh
 
       - name: Build Alpine 3.24 userdata image
-        if: (inputs.target || 'userdata') != 'boot'
+        if: (inputs.target || (github.event_name == 'push' && contains(github.event.head_commit.message, '[deploy-xun-charging]') && 'both') || 'userdata') != 'boot'
         env:
           DESKTOP: ${{ inputs.desktop || 'GNOME (Debloated)' }}
         run: |
@@ -222,7 +222,7 @@ jobs:
           [ "$TARGET" = boot ] || ls -lh build/out/xun-install.img.sparse.xz
 
       - name: Upload boot image to GitHub Actions
-        if: (inputs.target || 'userdata') != 'userdata'
+        if: (inputs.target || (github.event_name == 'push' && contains(github.event.head_commit.message, '[deploy-xun-charging]') && 'both') || 'userdata') != 'userdata'
         uses: actions/upload-artifact@v4
         with:
           name: xun-boot-img
@@ -233,7 +233,7 @@ jobs:
             build/out/FLASH-INSTRUCTIONS.txt
 
       - name: Upload userdata image to GitHub Actions
-        if: (inputs.target || 'userdata') != 'boot'
+        if: (inputs.target || (github.event_name == 'push' && contains(github.event.head_commit.message, '[deploy-xun-charging]') && 'both') || 'userdata') != 'boot'
         uses: actions/upload-artifact@v4
         with:
           name: xun-userdata-img
@@ -244,7 +244,7 @@ jobs:
             build/out/FLASH-INSTRUCTIONS.txt
 
       - name: Upload boot image to Namespace storage
-        if: (inputs.target || 'userdata') != 'userdata'
+        if: (inputs.target || (github.event_name == 'push' && contains(github.event.head_commit.message, '[deploy-xun-charging]') && 'both') || 'userdata') != 'userdata'
         uses: namespace-actions/upload-artifact@v1
         with:
           name: xun-boot-img-namespace
@@ -256,7 +256,7 @@ jobs:
             build/out/FLASH-INSTRUCTIONS.txt
 
       - name: Upload userdata image to Namespace storage
-        if: (inputs.target || 'userdata') != 'boot'
+        if: (inputs.target || (github.event_name == 'push' && contains(github.event.head_commit.message, '[deploy-xun-charging]') && 'both') || 'userdata') != 'boot'
         uses: namespace-actions/upload-artifact@v1
         with:
             name: xun-userdata-img-namespace
