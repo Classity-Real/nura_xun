@@ -289,10 +289,13 @@ TELNETD_ROOT=$ROOT/tools/telnetd-root
 TELNETD=$TELNETD_ROOT/bin/busybox-extras
 MUSL_LOADER=$TELNETD_ROOT/lib/ld-musl-aarch64.so.1
 MUSL_LIBC=$TELNETD_ROOT/lib/libc.musl-aarch64.so.1
+E2FS_ROOT=$ROOT/tools/e2fsck-root
+E2FSCK=$E2FS_ROOT/sbin/e2fsck
 INIT_XUN=$WORK/init-xun
 for f in "$TELNETD" "$MUSL_LOADER" "$MUSL_LIBC"; do
 	[ -e "$f" ] || { echo "missing initramfs telnetd dependency: $f (run fetch-sources.sh)" >&2; exit 1; }
 done
+[ -x "$E2FSCK" ] || { echo "missing initramfs e2fsck: $E2FSCK (run fetch-sources.sh)" >&2; exit 1; }
 python3 - "$ROOT/tapas-bringup/initramfs/init" "$INIT_XUN" <<'PYINIT'
 import re
 import sys
@@ -321,6 +324,58 @@ text = text.replace(
     'log "no filesystem labelled tapas_root"',
     'log "no usable root partition with GPT PARTLABEL=Linux or SD root image"'
 )
+
+# Run a one-time offline repair only on the GPT partition named Linux. The
+# marker is stored inside that filesystem; a read-only no-journal mount checks
+# it without replaying a possibly dirty journal.
+repair = r"""
+# xun: one-time automatic ext4 repair
+if [ -n "$root" ]; then
+	root_name=${root##*/}
+	root_part=$(sed -n 's/^PARTNAME=//p' "/sys/class/block/$root_name/uevent" 2>/dev/null)
+	if [ "$root_part" = Linux ]; then
+		repair_marker=/newroot/.xun-initfs-repair-complete
+		repaired=0
+		if mount -t ext4 -o ro,noload "$root" /newroot 2>/dev/null; then
+			[ -e "$repair_marker" ] && repaired=1
+			umount /newroot
+		fi
+		if [ "$repaired" -eq 0 ]; then
+			log "Linux filesystem first-boot repair starts in 5 seconds"
+			sleep 5
+			/sbin/e2fsck -f -y "$root"
+			fsck_rc=$?
+			case "$fsck_rc" in
+				0|1|2|3) ;;
+				*)
+					log "e2fsck failed (exit $fsck_rc); staying in recovery shell"
+					root=
+					;;
+			esac
+			if [ -n "$root" ]; then
+				if ! mount -t ext4 -o rw,noatime "$root" /newroot; then
+					log "could not mount repaired Linux filesystem to save marker"
+					root=
+				else
+					touch "$repair_marker"
+					sync
+					umount /newroot
+					log "one-time repair complete; rebooting"
+					sleep 1
+					reboot -f
+					while :; do sleep 3600; done
+				fi
+			fi
+		else
+			log "one-time Linux filesystem repair already completed; skipping"
+		fi
+	fi
+fi
+"""
+text = text.replace(
+    'if [ -n "$root" ] && mount -t ext4 -o rw,noatime "$root" /newroot; then',
+    repair + '\nif [ -n "$root" ] && mount -t ext4 -o rw,noatime "$root" /newroot; then'
+)
 open(output, "w", encoding="utf-8").write(text)
 PYINIT
 grep -q 'xun: select root by GPT PARTLABEL=Linux' "$INIT_XUN" || {
@@ -336,6 +391,22 @@ file /lib/ld-musl-aarch64.so.1 $MUSL_LOADER 755 0 0
 file /lib/libc.musl-aarch64.so.1 $MUSL_LIBC 755 0 0
 dir /sbin 755 0 0
 slink /sbin/telnetd /bin/busybox-extras 777 0 0
+file /sbin/e2fsck $E2FSCK 755 0 0
+# Include the shared libraries extracted with e2fsprogs and util-linux.
+while IFS= read -r d; do
+	rel=${d#"$E2FS_ROOT"}
+	[ "$rel" = "$d" ] && continue
+	echo "dir $rel 755 0 0" >>"$WORK/initramfs.list"
+done < <(find "$E2FS_ROOT/lib" "$E2FS_ROOT/usr/lib" -type d 2>/dev/null | sort)
+while IFS= read -r f; do
+	rel=${f#"$E2FS_ROOT"}
+	[ "$rel" = "$f" ] && continue
+	if [ -L "$f" ]; then
+		echo "slink $rel $(readlink "$f") 777 0 0" >>"$WORK/initramfs.list"
+	else
+		echo "file $rel $f 755 0 0" >>"$WORK/initramfs.list"
+	fi
+done < <(find "$E2FS_ROOT/lib" "$E2FS_ROOT/usr/lib" -type f -o -type l 2>/dev/null | sort)
 file /init $INIT_XUN 755 0 0
 dir /dev 755 0 0
 nod /dev/console 600 0 0 c 5 1
