@@ -380,7 +380,7 @@ fi
 needle = 'if [ -n "$root" ] && mount -t ext4 -o rw,noatime "$root" /newroot; then'
 if text.count(needle) != 1:
     raise SystemExit("could not find exactly one final root-mount point; refusing to omit automatic repair")
-text = text.replace(needle, repair + '\\n' + needle, 1)
+text = text.replace(needle, repair + '\n' + needle, 1)
 if "Linux filesystem first-boot repair starts in 5 seconds" not in text:
     raise SystemExit("automatic repair block was not inserted")
 open(output, "w", encoding="utf-8").write(text)
@@ -389,6 +389,14 @@ grep -q 'xun: select root by GPT PARTLABEL=Linux' "$INIT_XUN" || {
 	echo "xun initramfs root selector was not generated" >&2
 	exit 1
 }
+grep -q 'Linux filesystem first-boot repair starts in 5 seconds' "$INIT_XUN" || {
+	echo "xun one-time filesystem repair was not generated" >&2
+	exit 1
+}
+if grep -q 'cttyhack' "$INIT_XUN"; then
+	echo "xun initramfs still depends on cttyhack" >&2
+	exit 1
+fi
 cat >"$WORK/initramfs.list" <<EOF
 dir /bin 755 0 0
 file /bin/busybox $BUSYBOX 755 0 0
