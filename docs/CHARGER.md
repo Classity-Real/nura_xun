@@ -90,7 +90,7 @@ controller. When the gadget pull-up remains asserted during cable attach, it
 can interfere with BC1.2 / Quick Charge detection and leave the charger at
 its conservative 500 mA unknown-source limit.
 
-The rootfs now starts `/etc/local.d/75-usb-dpdm.start`. On a new VBUS attach
+The DTS no longer enables immediate hardware auto-DPDM. The patched charger driver schedules forced DPDM after the VBUS attach interrupt, giving the rootfs watcher time to release the gadget pull-up first. The rootfs starts `/etc/local.d/75-usb-dpdm.start`. On a new VBUS attach
 it temporarily clears the configfs gadget's `UDC` binding (releasing the
 pull-up), holds it disconnected for 2 seconds so the BQ2589X detection pass
 and retry can finish, then restores the same UDC. It does not unbind or reset
