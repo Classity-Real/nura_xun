@@ -392,6 +392,7 @@ file /lib/libc.musl-aarch64.so.1 $MUSL_LIBC 755 0 0
 dir /sbin 755 0 0
 slink /sbin/telnetd /bin/busybox-extras 777 0 0
 file /sbin/e2fsck $E2FSCK 755 0 0
+EOF
 # Include the shared libraries extracted with e2fsprogs and util-linux.
 while IFS= read -r d; do
 	rel=${d#"$E2FS_ROOT"}
@@ -406,7 +407,8 @@ while IFS= read -r f; do
 	else
 		echo "file $rel $f 755 0 0" >>"$WORK/initramfs.list"
 	fi
-done < <(find "$E2FS_ROOT/lib" "$E2FS_ROOT/usr/lib" -type f -o -type l 2>/dev/null | sort)
+done < <(find "$E2FS_ROOT/lib" "$E2FS_ROOT/usr/lib" \( -type f -o -type l \) 2>/dev/null | sort)
+cat >>"$WORK/initramfs.list" <<EOF
 file /init $INIT_XUN 755 0 0
 dir /dev 755 0 0
 nod /dev/console 600 0 0 c 5 1
