@@ -11,6 +11,7 @@
 	G=/sys/kernel/config/usb_gadget/g1
 	LOCK=/run/xun-usb-dpdm.lock
 	LOG=/var/log/xun-usb-dpdm.log
+	trap 'rm -f "$LOCK"' EXIT HUP INT TERM
 
 	# Wait for the charger power-supply device to register.
 	while [ ! -r "$POWER" ]; do sleep 0.2; done
