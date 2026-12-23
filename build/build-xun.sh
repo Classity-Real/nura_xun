@@ -302,6 +302,11 @@ import sys
 
 source, output = sys.argv[1:]
 text = open(source, encoding="utf-8").read()
+# BusyBox in this initramfs lacks cttyhack. The serial device is already
+# connected to stdin/stdout, so launch the shell directly on CDC ACM.
+if "setsid cttyhack sh -l" not in text:
+    raise SystemExit("upstream serial shell launcher changed; review before patching")
+text = text.replace("setsid cttyhack sh -l", "sh -l")
 marker = "# xun: select root by GPT PARTLABEL=Linux"
 if marker not in text:
     pattern = r"(?ms)^find_root\(\) \{\n.*?^\}\n"
@@ -372,10 +377,12 @@ if [ -n "$root" ]; then
 	fi
 fi
 """
-text = text.replace(
-    'if [ -n "$root" ] && mount -t ext4 -o rw,noatime "$root" /newroot; then',
-    repair + '\nif [ -n "$root" ] && mount -t ext4 -o rw,noatime "$root" /newroot; then'
-)
+needle = 'if [ -n "$root" ] && mount -t ext4 -o rw,noatime "$root" /newroot; then'
+if text.count(needle) != 1:
+    raise SystemExit("could not find exactly one final root-mount point; refusing to omit automatic repair")
+text = text.replace(needle, repair + '\\n' + needle, 1)
+if "Linux filesystem first-boot repair starts in 5 seconds" not in text:
+    raise SystemExit("automatic repair block was not inserted")
 open(output, "w", encoding="utf-8").write(text)
 PYINIT
 grep -q 'xun: select root by GPT PARTLABEL=Linux' "$INIT_XUN" || {
