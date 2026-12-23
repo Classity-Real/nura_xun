@@ -285,7 +285,14 @@ grep -q 'sm6225-xiaomi-xun.dtb' "$SRC/$DTS_DIR/Makefile" ||
 # an xun-specific init that selects the partition whose GPT PARTLABEL is
 # "Linux". Keep the upstream USB recovery shell and SD-image fallback intact.
 BUSYBOX=$ROOT/tools/bin/busybox.static
+TELNETD_ROOT=$ROOT/tools/telnetd-root
+TELNETD=$TELNETD_ROOT/bin/busybox-extras
+MUSL_LOADER=$TELNETD_ROOT/lib/ld-musl-aarch64.so.1
+MUSL_LIBC=$TELNETD_ROOT/lib/libc.musl-aarch64.so.1
 INIT_XUN=$WORK/init-xun
+for f in "$TELNETD" "$MUSL_LOADER" "$MUSL_LIBC"; do
+	[ -e "$f" ] || { echo "missing initramfs telnetd dependency: $f (run fetch-sources.sh)" >&2; exit 1; }
+done
 python3 - "$ROOT/tapas-bringup/initramfs/init" "$INIT_XUN" <<'PYINIT'
 import re
 import sys
@@ -323,6 +330,12 @@ grep -q 'xun: select root by GPT PARTLABEL=Linux' "$INIT_XUN" || {
 cat >"$WORK/initramfs.list" <<EOF
 dir /bin 755 0 0
 file /bin/busybox $BUSYBOX 755 0 0
+file /bin/busybox-extras $TELNETD 755 0 0
+dir /lib 755 0 0
+file /lib/ld-musl-aarch64.so.1 $MUSL_LOADER 755 0 0
+file /lib/libc.musl-aarch64.so.1 $MUSL_LIBC 755 0 0
+dir /sbin 755 0 0
+slink /sbin/telnetd /bin/busybox-extras 777 0 0
 file /init $INIT_XUN 755 0 0
 dir /dev 755 0 0
 nod /dev/console 600 0 0 c 5 1
