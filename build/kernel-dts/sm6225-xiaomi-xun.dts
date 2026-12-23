@@ -592,13 +592,13 @@
 		reset-gpios = <&tlmm 86 GPIO_ACTIVE_LOW>;
 		/*
 		 * Confirmed on-device (working boot image, 2026-12-21): with
-		 * the correct Huaxing firmware blob loaded, the touch
-		 * coordinates already match the panel natively. The
-		 * touchscreen-inverted-x/y flags were a leftover from when
-		 * the wrong (BOE) firmware was selected and must NOT be
-		 * combined with the Huaxing blob, or coordinates come out
-		 * wrong again.
+		 * the correct Huaxing firmware blob loaded, X already matches
+		 * the panel natively, so touchscreen-inverted-x must stay
+		 * off (it was only needed to compensate for the old, wrong
+		 * BOE firmware). Y is still mirrored relative to the panel
+		 * and needs its own flip, independent of X.
 		 */
+		touchscreen-inverted-y;
 		firmware-name = "focaltech_ts_fw_huaxing_ft8203.bin";
 		pinctrl-names = "default";
 		pinctrl-0 = <&ts_int_active &ts_reset_active>;
