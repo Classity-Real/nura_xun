@@ -452,7 +452,7 @@
 		ti,minimum-sys-voltage = <3500000>;
 		ti,boost-voltage = <5000000>;
 		ti,boost-max-current = <1500000>;
-		ti,enable-auto-dpdm;
+		/* DPDM is triggered by the charger driver after gadget pull-up release. */
 		ti,enable-termination;
 	};
 };
