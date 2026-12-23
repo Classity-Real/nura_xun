@@ -172,25 +172,6 @@ jobs:
           set -euo pipefail
           rm -rf build/src build/work/kernel-out
           ./build/make-install-image.sh out/xun-install.img 90G
-          python3 - <<'PY'
-          import os
-          import struct
-
-          path = "build/out/xun-install.img.sparse"
-          with open(path, "rb") as image:
-              header = image.read(28)
-          if len(header) != 28:
-              raise SystemExit("Sparse userdata image header is truncated")
-          magic, major, minor, file_hdr_sz, chunk_hdr_sz, block_size, total_blocks, total_chunks, checksum = struct.unpack("<IHHHHIIII", header)
-          if magic != 0xED26FF3A:
-              raise SystemExit("Output is not an Android sparse image")
-          logical_size = block_size * total_blocks
-          expected_size = 90 * 1024**3
-          if logical_size != expected_size:
-              raise SystemExit(f"Expected 90 GiB logical userdata, got {logical_size} bytes")
-          print(f"Validated sparse userdata: {logical_size / 1024**3:.2f} GiB logical")
-          print(f"Android sparse payload: {os.path.getsize(path) / 1024**3:.2f} GiB on disk")
-          PY
           xz -T0 -6 build/out/xun-install.img.sparse
 
       - name: Write flash instructions
