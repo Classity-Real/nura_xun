@@ -148,24 +148,27 @@ test -e "$TELNETD_ROOT/lib/libc.musl-aarch64.so.1"
 # stage its runtime libraries so repair is available before Linux is mounted.
 E2FS_ROOT=$ROOT/tools/e2fsck-root
 mkdir -p "$E2FS_ROOT"
-if [ ! -x "$E2FS_ROOT/sbin/e2fsck" ]; then
-	for name in e2fsprogs e2fsprogs-libs; do
-		pkg=$(alpine_pkg aarch64 "$name")
-		[ -n "$pkg" ] || { echo "could not find aarch64 $name on $ALPINE_URL" >&2; exit 1; }
-		fetch "$ALPINE_URL/main/aarch64/$pkg" "$ROOT/tools/$name.apk"
-		tar -xzf "$ROOT/tools/$name.apk" -C "$E2FS_ROOT"
-	done
-fi
+# e2fsck is dynamically linked. Stage every runtime package it needs,
+# including util-linux's split libuuid/libblkid packages and libeconf.
+# Extract on every run so cached partial staging trees are repaired.
+for name in e2fsprogs e2fsprogs-libs libcom_err libuuid libblkid libeconf; do
+	pkg=$(alpine_pkg aarch64 "$name")
+	[ -n "$pkg" ] || { echo "could not find aarch64 $name on $ALPINE_URL" >&2; exit 1; }
+	fetch "$ALPINE_URL/main/aarch64/$pkg" "$ROOT/tools/$name.apk"
+	tar -xzf "$ROOT/tools/$name.apk" -C "$E2FS_ROOT"
+done
 [ -x "$E2FS_ROOT/sbin/e2fsck" ] || { echo "e2fsck missing from initramfs staging tree" >&2; exit 1; }
 file "$E2FS_ROOT/sbin/e2fsck" | grep -Eq 'ARM aarch64|ARM64|AArch64' || {
 	echo "e2fsck is not an aarch64 binary" >&2
 	file "$E2FS_ROOT/sbin/e2fsck" >&2
 	exit 1
 }
-# Fail during source preparation if a shared runtime dependency was not staged.
-if command -v aarch64-alpine-linux-musl-lddtree >/dev/null 2>&1; then
-	aarch64-alpine-linux-musl-lddtree "$E2FS_ROOT/sbin/e2fsck"
-fi
+for soname in libcom_err.so.2 libuuid.so.1 libblkid.so.1 libeconf.so.0 libext2fs.so.2 libe2p.so.2; do
+	find "$E2FS_ROOT/lib" "$E2FS_ROOT/usr/lib" -name "$soname" -print -quit 2>/dev/null | grep -q . || {
+		echo "missing e2fsck runtime library $soname after staging" >&2
+		exit 1
+	}
+done
 
 fetch "$ALPINE_URL/main/x86_64/$(alpine_pkg x86_64 apk-tools-static)" \
 	"$ROOT/rootfs-work/apk-tools.apk"
