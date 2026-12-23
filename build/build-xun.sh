@@ -294,7 +294,7 @@ source, output = sys.argv[1:]
 text = open(source, encoding="utf-8").read()
 marker = "# xun: select root by GPT PARTLABEL=Linux"
 if marker not in text:
-    pattern = r"(?ms)^find_root\\(\\) \\{\\n.*?^\\}\\n"
+    pattern = r"(?ms)^find_root\(\) \{\n.*?^\}\n"
     replacement = """# xun: select root by GPT PARTLABEL=Linux
 find_root() {
 \tfor b in /sys/class/block/*; do
@@ -317,8 +317,8 @@ text = text.replace(
 open(output, "w", encoding="utf-8").write(text)
 PYINIT
 grep -q 'xun: select root by GPT PARTLABEL=Linux' "$INIT_XUN" || {
-\techo "xun initramfs root selector was not generated" >&2
-\texit 1
+	echo "xun initramfs root selector was not generated" >&2
+	exit 1
 }
 cat >"$WORK/initramfs.list" <<EOF
 dir /bin 755 0 0
