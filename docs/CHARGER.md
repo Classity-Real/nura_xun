@@ -12,7 +12,7 @@ and GNOME.
 | Charger | BQ2589X at address 0x6a on `i2c1` (4a84000) |
 | Interrupt | GPIO 84, falling edge, pull-up |
 | Battery gauge | SH366101 at 0x55 on `i2c2`, see the driver in `build/kernel-battery/` |
-| USB type | BQ2589X auto D+/D- detection (SDP/CDP/DCP) |
+| USB type | BQ2589X forced D+/D- detection after gadget pull-up release (SDP/CDP/DCP) |
 | Fast charge | BQ2589X HVDCP handshake, 9 V from a Quick Charge adapter |
 
 The node in `build/kernel-dts/sm6225-xiaomi-xun.dts` uses the stock board
@@ -26,7 +26,6 @@ ti,precharge-current = <128000>;
 ti,minimum-sys-voltage = <3500000>;
 ti,boost-voltage = <5000000>;               /* OTG boost */
 ti,boost-max-current = <1500000>;
-ti,enable-auto-dpdm;
 ti,enable-termination;
 ```
 
