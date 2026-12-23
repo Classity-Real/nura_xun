@@ -1,0 +1,51 @@
+#!/bin/sh
+# Temporarily release the DWC3 gadget pull-up when a charger is attached.
+# The BQ2589X shares D+/D- with the USB data path; leaving the gadget
+# enumerated can interfere with BC1.2 / Quick Charge detection.
+#
+# The charger driver starts its DPDM work shortly after VBUS appears. Poll
+# quickly so the pull-up is down before its first forced detection, then
+# restore the existing gadget binding without resetting the DWC3 controller.
+(
+	POWER=/sys/class/power_supply/bq25890-charger-0/online
+	G=/sys/kernel/config/usb_gadget/g1
+	LOCK=/run/xun-usb-dpdm.lock
+	LOG=/var/log/xun-usb-dpdm.log
+
+	# Wait for the charger power-supply device to register.
+	while [ ! -r "$POWER" ]; do sleep 0.2; done
+
+	# Do not treat a charger already present during boot as a new attach:
+	# early boot DPDM runs before rootfs-init binds the USB gadget.
+	last=$(cat "$POWER" 2>/dev/null)
+	[ "$last" = 1 ] || last=0
+
+	while :; do
+		sleep 0.1
+		online=$(cat "$POWER" 2>/dev/null)
+		[ "$online" = "$last" ] && continue
+		last=$online
+		[ "$online" = 1 ] || continue
+
+		[ -d "$G" ] || continue
+		udc=$(cat "$G/UDC" 2>/dev/null)
+		[ -n "$udc" ] || continue
+
+		: >"$LOCK"
+		echo "charger attached; releasing gadget pull-up for DPDM: $(date)" >>"$LOG"
+		if echo "" >"$G/UDC" 2>>"$LOG"; then
+			# BQ2589X forced-DPDM polling can take up to 500 ms per pass;
+			# allow the attach pass and one retry to finish.
+			sleep 1.5
+			if [ -e "/sys/class/udc/$udc" ]; then
+				echo "$udc" >"$G/UDC" 2>>"$LOG" &&
+					echo "restored gadget binding: $udc" >>"$LOG"
+			else
+				echo "UDC $udc disappeared; gadget will be rebound by recovery watcher" >>"$LOG"
+			fi
+		else
+			echo "failed to release gadget pull-up" >>"$LOG"
+		fi
+		rm -f "$LOCK"
+	done
+) &
