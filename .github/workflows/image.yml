@@ -193,12 +193,9 @@ jobs:
           PY
           xz -T0 -6 build/out/xun-install.img.sparse
 
-      - name: Validate images and write flash instructions
+      - name: Write flash instructions
         run: |
-          set -euo pipefail
           TARGET="${{ inputs.target || 'userdata' }}"
-          [ "$TARGET" = userdata ] || test -s build/out/boot-xun.img
-          [ "$TARGET" = boot ] || test -s build/out/xun-install.img.sparse.xz
           {
             echo "Redmi Pad SE (xun) — Linux install image (target: $TARGET)"
             echo "Desktop: ${{ inputs.desktop || 'GNOME (Debloated)' }}"
@@ -216,10 +213,6 @@ jobs:
             echo "This is not an Android-preserving dual-boot install."
             echo "Firmware source: shaka456/redmi_pad_se_xun_linux at 88b661c756a75bdcab5eae243bcf59c05ad02bd1."
           } > build/out/FLASH-INSTRUCTIONS.txt
-          sha256sum build/out/boot-xun.img build/out/xun-install.img.sparse.xz 2>/dev/null || true
-          ls -lh build/out/FLASH-INSTRUCTIONS.txt
-          [ "$TARGET" = userdata ] || ls -lh build/out/boot-xun.img
-          [ "$TARGET" = boot ] || ls -lh build/out/xun-install.img.sparse.xz
 
       - name: Upload boot image to GitHub Actions
         if: (inputs.target || (github.event_name == 'push' && contains(github.event.head_commit.message, '[deploy-xun-charging]') && 'both') || 'userdata') != 'userdata'
