@@ -117,6 +117,33 @@ if [ "$need_busybox" = 1 ]; then
 		exit 1
 	}
 fi
+# The initramfs needs telnetd before the Linux root partition is mounted.
+# Alpine ships telnetd in busybox-extras (aarch64, dynamically linked), so
+# include that binary and its musl loader/runtime alongside busybox-static.
+TELNETD_ROOT=$ROOT/tools/telnetd-root
+mkdir -p "$TELNETD_ROOT"
+if [ ! -x "$TELNETD_ROOT/bin/busybox-extras" ] ||
+   [ ! -e "$TELNETD_ROOT/lib/ld-musl-aarch64.so.1" ] ||
+   [ ! -e "$TELNETD_ROOT/lib/libc.musl-aarch64.so.1" ]; then
+	pkg=$(alpine_pkg aarch64 busybox-extras)
+	[ -n "$pkg" ] || { echo "could not find aarch64 busybox-extras on $ALPINE_URL" >&2; exit 1; }
+	fetch "$ALPINE_URL/main/aarch64/$pkg" "$ROOT/tools/busybox-extras.apk"
+	pkg=$(alpine_pkg aarch64 musl)
+	[ -n "$pkg" ] || { echo "could not find aarch64 musl on $ALPINE_URL" >&2; exit 1; }
+	fetch "$ALPINE_URL/main/aarch64/$pkg" "$ROOT/tools/musl.apk"
+	tar -xzf "$ROOT/tools/busybox-extras.apk" -C "$TELNETD_ROOT" bin/busybox-extras
+	tar -xzf "$ROOT/tools/musl.apk" -C "$TELNETD_ROOT" \
+		lib/ld-musl-aarch64.so.1 lib/libc.musl-aarch64.so.1
+	chmod 755 "$TELNETD_ROOT/bin/busybox-extras"
+fi
+file "$TELNETD_ROOT/bin/busybox-extras" | grep -Eq 'ARM aarch64|ARM64|AArch64' || {
+	echo "busybox-extras is not an aarch64 binary" >&2
+	file "$TELNETD_ROOT/bin/busybox-extras" >&2
+	exit 1
+}
+test -e "$TELNETD_ROOT/lib/ld-musl-aarch64.so.1"
+test -e "$TELNETD_ROOT/lib/libc.musl-aarch64.so.1"
+
 fetch "$ALPINE_URL/main/x86_64/$(alpine_pkg x86_64 apk-tools-static)" \
 	"$ROOT/rootfs-work/apk-tools.apk"
 if [ ! -s "$ROOT/rootfs-work/mini.tar.gz" ]; then
