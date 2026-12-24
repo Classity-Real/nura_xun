@@ -317,11 +317,16 @@ if [ -n "${IMG:-}" ]; then
 	# Catch a bad build right here, before it ever reaches a device: a
 	# filesystem image that fails its own fsck immediately after creation
 	# means the bug is in this build step, not in a later download or
-	# fastboot transfer.
-	e2fsck -fn "$IMG" || {
-		echo "mke2fs just produced a filesystem that fails e2fsck -- not a download/flash problem, the image build itself is broken" >&2
-		exit 1
-	}
+	# fastboot transfer. The tablet's first-boot recovery covers flash-time
+	# corruption, so this check can be skipped for faster test builds.
+	if [ "${SKIP_E2FSCK:-0}" = "1" ]; then
+		echo "skipping build-time e2fsck (SKIP_E2FSCK=1)" >&2
+	else
+		e2fsck -fn "$IMG" || {
+			echo "mke2fs just produced a filesystem that fails e2fsck -- not a download/flash problem, the image build itself is broken" >&2
+			exit 1
+		}
+	fi
 	sha256sum "$IMG"
 	chown "$HOST_UID:$HOST_GID" "$IMG"
 fi

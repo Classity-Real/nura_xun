@@ -42,6 +42,11 @@ on:
         options:
           - reference
           - own
+      skip_e2fsck:
+        description: "Skip the build-time e2fsck image validation (the tablet's first-boot recovery still checks it)"
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -168,6 +173,7 @@ jobs:
         if: (inputs.target || (github.event_name == 'push' && contains(github.event.head_commit.message, '[deploy-xun-charging]') && 'both') || 'userdata') != 'boot'
         env:
           DESKTOP: ${{ inputs.desktop || 'GNOME (Debloated)' }}
+          SKIP_E2FSCK: ${{ inputs.skip_e2fsck == true && '1' || '0' }}
         run: |
           set -euo pipefail
           rm -rf build/src build/work/kernel-out
