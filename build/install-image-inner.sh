@@ -347,7 +347,6 @@ if [ -n "${IMG:-}" ]; then
 			exit 1
 		}
 	fi
-	sha256sum "$IMG"
 	chown "$HOST_UID:$HOST_GID" "$IMG"
 fi
 

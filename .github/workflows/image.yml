@@ -179,7 +179,9 @@ jobs:
           set -euo pipefail
           rm -rf build/src build/work/kernel-out
           ./build/make-install-image.sh out/xun-install.img 90G
+          echo "xz-compressing the sparse image (no output until it finishes)..."
           xz -T0 -6 build/out/xun-install.img.sparse
+          sha256sum build/out/xun-install.img.sparse.xz | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Write flash instructions
         run: |

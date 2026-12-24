@@ -39,6 +39,7 @@ docker run --rm --platform linux/arm64 \
 	${MIRROR:+-e MIRROR="$MIRROR"} \
 	alpine:3.24 /bin/sh /build/install-image-inner.sh
 
+echo "converting to Android sparse image..."
 img2simg "$IMG" "$IMG.sparse"
 chown "$(id -u):$(id -g)" "$IMG.sparse"
 echo "image: $IMG ($(du -h "$IMG" | cut -f1) on disk, sparse $IMG.sparse $(du -h "$IMG.sparse" | cut -f1))"
