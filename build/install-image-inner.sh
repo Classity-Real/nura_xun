@@ -29,13 +29,14 @@ case "$DESKTOP" in
 	GNOME) DESKTOP_FILE="$BASE/desktop-gnome.txt" ;;
 	"GNOME (Debloated)") DESKTOP_FILE="$BASE/desktop-gnome-debloated.txt" ;;
 	"KDE Plasma Desktop") DESKTOP_FILE="$BASE/desktop-kde.txt" ;;
+	XFCE) DESKTOP_FILE="$BASE/desktop-xfce.txt" ;;
 	*) echo "Unsupported desktop selection: $DESKTOP" >&2; exit 1 ;;
 esac
-if [ "$DESKTOP" = "KDE Plasma Desktop" ]; then
-	SESSION=plasma
-else
-	SESSION=gnome
-fi
+case "$DESKTOP" in
+	"KDE Plasma Desktop") SESSION=plasma ;;
+	XFCE) SESSION=xfce ;;
+	*) SESSION=gnome ;;
+esac
 
 test -s "$DESKTOP_FILE" || { echo "Missing desktop package manifest: $DESKTOP_FILE" >&2; exit 1; }
 PKGS=$( { sed -e 's/#.*//' -e 's/[[:space:]]*$//' "$BASE/install-packages.txt"
@@ -75,12 +76,19 @@ fi
 cp -a "$BASE/device/." "$ROOT/"
 mkdir -p "$ROOT/etc/xun"
 printf '%s\n' "$DESKTOP" >"$ROOT/etc/xun/desktop"
-if [ "$DESKTOP" = "KDE Plasma Desktop" ]; then
-	rm -f "$ROOT/etc/local.d/50-gnome.start"
-else
-	rm -f "$ROOT/etc/local.d/50-plasma.start"
-	rm -f "$ROOT/home/xun/.config/autostart/plasmashell.desktop"
-fi
+case "$DESKTOP" in
+	"KDE Plasma Desktop")
+		rm -f "$ROOT/etc/local.d/50-gnome.start" "$ROOT/etc/local.d/50-xfce.start"
+		;;
+	XFCE)
+		rm -f "$ROOT/etc/local.d/50-gnome.start" "$ROOT/etc/local.d/50-plasma.start"
+		rm -f "$ROOT/home/xun/.config/autostart/plasmashell.desktop"
+		;;
+	*)
+		rm -f "$ROOT/etc/local.d/50-plasma.start" "$ROOT/etc/local.d/50-xfce.start"
+		rm -f "$ROOT/home/xun/.config/autostart/plasmashell.desktop"
+		;;
+esac
 chmod 755 "$ROOT"/etc/local.d/*.start "$ROOT"/usr/local/bin/time-sync \
 	"$ROOT"/usr/local/bin/xun-plasmashell-recovery "$ROOT"/usr/local/bin/xun-start-plasma \
 	"$ROOT"/usr/local/bin/xun-start-gnome "$ROOT"/usr/bin/xun-sensors \
@@ -94,7 +102,7 @@ cp -a "$BASE/firmware/." "$ROOT/lib/firmware/"
 
 chown -R root:root "$ROOT/etc/local.d" "$ROOT/etc/dconf" \
 	"$ROOT/etc/gdm" "$ROOT/etc/sddm.conf.d" "$ROOT/etc/NetworkManager" "$ROOT/etc/bluetooth" \
-	"$ROOT/etc/xdg" "$ROOT/etc/dnsmasq-xun.conf" \
+	"$ROOT/etc/xdg" "$ROOT/etc/dnsmasq-xun.conf" "$ROOT/etc/lightdm" \
 	"$ROOT/usr/local" "$ROOT/usr/libexec/elogind" \
 	"$ROOT/usr/share/alsa/ucm2" "$ROOT/lib/firmware" \
 	"$ROOT/usr/bin/xun-sensors" "$ROOT/etc/xun" "$ROOT/etc/conf.d" \
@@ -203,14 +211,26 @@ chmod 644 "$ROOT/home/xun/.bash_profile"
 chmod 700 "$ROOT/root"
 chmod 640 "$ROOT/etc/shadow" "$ROOT/etc/gshadow"
 
-# Display-manager state. GDM owns the graphical seat and performs autologin.
-if [ "$SESSION" = gnome ]; then
-	GDM_UID=$(awk -F: '$1 == "gdm" { print $3 }' "$ROOT/etc/passwd")
-	GDM_GID=$(awk -F: '$1 == "gdm" { print $4 }' "$ROOT/etc/passwd")
-	install -d -m 755 -o "${GDM_UID:-32}" -g "${GDM_GID:-32}" "$ROOT/var/lib/gdm"
-else
-	install -d -m 755 "$ROOT/var/lib/sddm"
-fi
+# Display-manager state. GDM and LightDM perform passwordless autologin.
+case "$SESSION" in
+	gnome)
+		GDM_UID=$(awk -F: '$1 == "gdm" { print $3 }' "$ROOT/etc/passwd")
+		GDM_GID=$(awk -F: '$1 == "gdm" { print $4 }' "$ROOT/etc/passwd")
+		install -d -m 755 -o "${GDM_UID:-32}" -g "${GDM_GID:-32}" "$ROOT/var/lib/gdm"
+		;;
+	xfce)
+		LIGHTDM_UID=$(awk -F: '$1 == "lightdm" { print $3 }' "$ROOT/etc/passwd")
+		LIGHTDM_GID=$(awk -F: '$1 == "lightdm" { print $4 }' "$ROOT/etc/passwd")
+		if [ -n "$LIGHTDM_UID" ]; then
+			install -d -m 755 -o "$LIGHTDM_UID" -g "${LIGHTDM_GID:-$LIGHTDM_UID}" "$ROOT/var/lib/lightdm"
+		else
+			install -d -m 755 "$ROOT/var/lib/lightdm"
+		fi
+		;;
+	*)
+		install -d -m 755 "$ROOT/var/lib/sddm"
+		;;
+esac
 install -d -m 775 "$ROOT/var/lib/AccountsService"
 install -d -m 700 "$ROOT/var/lib/AccountsService/users"
 cat >"$ROOT/var/lib/AccountsService/users/xun" <<ACCOUNTS

@@ -1,0 +1,10 @@
+#!/bin/sh
+# Start the system services required by a direct, passwordless Xfce session.
+# LightDM owns the X server and performs automatic login of xun.
+rc-service dbus start
+rc-service elogind start
+rc-service polkit start
+mkdir -p /run/systemd/seats
+rc-service lightdm start
+rc-service chronyd start 2>/dev/null || true
+rc-service bluetooth start 2>/dev/null || true

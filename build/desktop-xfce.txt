@@ -1,0 +1,26 @@
+# Lightweight Xfce 4.20 desktop on X11, tuned for tablet use.
+xfce4
+xfce4-terminal
+xfce4-notifyd
+xfce4-whiskermenu-plugin
+xfce4-pulseaudio-plugin
+xfce4-taskmanager
+xfce4-screenshooter
+mousepad
+ristretto
+firefox
+network-manager-applet
+gnome-keyring
+blueman
+upower
+onboard
+lightdm
+lightdm-gtk-greeter
+lightdm-openrc
+xorg-server
+xf86-input-libinput
+setxkbmap
+mesa-dri-gallium
+xfce-polkit
+xdg-desktop-portal
+xdg-desktop-portal-gtk

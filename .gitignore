@@ -40,3 +40,4 @@ build/*
 !build/firmware/
 !build/firmware/**
 !build/set-locale.sh
+!build/desktop-xfce.txt

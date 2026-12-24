@@ -30,6 +30,7 @@ on:
           - GNOME
           - GNOME (Debloated)
           - KDE Plasma Desktop
+          - XFCE
       ssh_pubkey:
         description: "SSH public key (contents of ~/.ssh/id_ed25519.pub) - required unless target is 'boot'"
         required: false
@@ -109,7 +110,7 @@ jobs:
             build/config/xun.config build/kernel-dts/sm6225-xiaomi-xun.dts
             build/kernel-touch/ft8203-spi.c build/topology/SM6225-Xun.m4
             build/install-packages.txt build/lang-packages.txt
-            build/desktop-gnome.txt build/desktop-gnome-debloated.txt build/desktop-kde.txt build/set-locale.sh
+            build/desktop-gnome.txt build/desktop-gnome-debloated.txt build/desktop-kde.txt build/desktop-xfce.txt build/set-locale.sh
           )
           for file in "${required[@]}"; do
             test -s "$file" || { echo "::error::Required build input missing or empty: $file"; exit 1; }
