@@ -149,6 +149,16 @@ if ! grep -q 'wusb3801_detect_role' "$SRC/drivers/usb/typec/wusb3801.c"; then
 	}
 fi
 
+# Removing acm.usb0 with an open ttyGS port must not wait forever when the
+# gadget was never enumerated: acm_disable() is then skipped, so nothing
+# hangs the tty up before gserial_free_port() waits for it to close.
+if ! grep -q 'unblock ttyGS holders' "$SRC/drivers/usb/gadget/function/u_serial.c"; then
+	patch -d "$SRC" -p1 -s -N <"$ROOT/patches/u-serial-release-hangup.patch" || {
+		echo "u_serial release hangup patch did not apply cleanly" >&2
+		exit 1
+	}
+fi
+
 # --- board files ---------------------------------------------------------
 cp "$ROOT/kernel-dts/sm6225-xiaomi-xun.dts" "$SRC/$DTS_DIR/"
 cp "$ROOT"/kernel-panel/panel-xiaomi-m84-*.c "$SRC/drivers/gpu/drm/panel/"
@@ -316,11 +326,61 @@ import sys
 
 source, output = sys.argv[1:]
 text = open(source, encoding="utf-8").read()
-# BusyBox in this initramfs lacks cttyhack. The serial device is already
-# connected to stdin/stdout, so launch the shell directly on CDC ACM.
+# BusyBox in this initramfs lacks cttyhack. Launch the serial shell
+# directly on CDC ACM, tracking its pid so switch_root can kill it: with no
+# host configuration acm_disable() never hangs the tty up, and an open
+# ttyGS0 makes the next rootfs teardown stall in gserial_free_port().
 if "setsid cttyhack sh -l" not in text:
     raise SystemExit("upstream serial shell launcher changed; review before patching")
-text = text.replace("setsid cttyhack sh -l", "sh -l")
+old_loop = (
+    "\t(\n"
+    "\t\twhile :; do\n"
+    "\t\t\t[ -c /dev/ttyGS0 ] && setsid cttyhack sh -l \\\n"
+    "\t\t\t\t</dev/ttyGS0 >/dev/ttyGS0 2>&1\n"
+    "\t\t\tsleep 1\n"
+    "\t\tdone\n"
+    "\t) &\n"
+    "\tshell_loop=$!\n"
+)
+new_loop = (
+    "\ttouch /tmp/shell.pid\n"
+    "\t(\n"
+    "\t\twhile :; do\n"
+    "\t\t\tif [ -c /dev/ttyGS0 ]; then\n"
+    "\t\t\t\tsh -c 'echo $$ >/tmp/shell.pid; exec sh -l' \\\n"
+    "\t\t\t\t\t</dev/ttyGS0 >/dev/ttyGS0 2>&1\n"
+    "\t\t\tfi\n"
+    "\t\t\tsleep 1\n"
+    "\t\tdone\n"
+    "\t) &\n"
+    "\tshell_loop=$!\n"
+)
+if text.count(old_loop) != 1:
+    raise SystemExit("could not locate upstream serial shell loop")
+text = text.replace(old_loop, new_loop, 1)
+old_stop = (
+    "\t\t\tif [ -n \"$shell_loop\" ]; then\n"
+    "\t\t\t\tpkill -P \"$shell_loop\"\n"
+    "\t\t\t\tkill \"$shell_loop\"\n"
+    "\t\t\tfi\n"
+)
+new_stop = (
+    "\t\t\t# interactive ash ignores SIGTERM; SIGKILL the shell and its loop\n"
+    "\t\t\t# so ttyGS0 is closed before switch_root\n"
+    "\t\t\tif [ -n \"$shell_loop\" ]; then\n"
+    "\t\t\t\tif [ -s /tmp/shell.pid ]; then\n"
+    "\t\t\t\t\tkill -9 \"$(cat /tmp/shell.pid)\" 2>/dev/null\n"
+    "\t\t\t\tfi\n"
+    "\t\t\t\tpkill -9 -P \"$shell_loop\" 2>/dev/null\n"
+    "\t\t\t\tkill -9 \"$shell_loop\" 2>/dev/null\n"
+    "\t\t\t\twait \"$shell_loop\" 2>/dev/null\n"
+    "\t\t\t\tsleep 0.2\n"
+    "\t\t\tfi\n"
+    "\t\t\trm -f /tmp/shell.pid\n"
+)
+if text.count(old_stop) != 1:
+    raise SystemExit("could not locate upstream serial shell stop block")
+text = text.replace(old_stop, new_stop, 1)
 marker = "# xun: select root by GPT PARTLABEL=Linux"
 if marker not in text:
     pattern = r"(?ms)^find_root\(\) \{\n.*?^\}\n"
@@ -427,6 +487,10 @@ if grep -q 'cttyhack' "$INIT_XUN"; then
 	echo "xun initramfs still depends on cttyhack" >&2
 	exit 1
 fi
+grep -q '/tmp/shell.pid' "$INIT_XUN" || {
+	echo "xun initramfs serial shell pid tracking was not generated" >&2
+	exit 1
+}
 cat >"$WORK/initramfs.list" <<EOF
 dir /bin 755 0 0
 file /bin/busybox $BUSYBOX 755 0 0

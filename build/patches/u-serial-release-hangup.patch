@@ -1,0 +1,18 @@
+--- a/drivers/usb/gadget/function/u_serial.c
++++ b/drivers/usb/gadget/function/u_serial.c
+@@ -1254,6 +1254,15 @@
+ static void gserial_free_port(struct gs_port *port)
+ {
+ 	cancel_delayed_work_sync(&port->push);
++	/*
++	 * unblock ttyGS holders: without a host configuration acm_disable()
++	 * never calls gserial_disconnect(), so nothing hangs an open tty up
++	 * and the wait_event() below would never finish.
++	 */
++	spin_lock_irq(&port->port_lock);
++	if (port->port.count > 0 && port->port.tty)
++		tty_hangup(port->port.tty);
++	spin_unlock_irq(&port->port_lock);
+ 	/* wait for old opens to finish */
+ 	wait_event(port->close_wait, gs_closed(port));
+ 	WARN_ON(port->port_usb != NULL);
