@@ -1,0 +1,108 @@
+--- a/drivers/power/supply/bq25890_charger.c
++++ b/drivers/power/supply/bq25890_charger.c
+@@ -130,6 +130,7 @@
+ 	bool force_hiz;
+ 	bool enable_auto_dpdm;
+ 	bool is_bq2589x;
++	bool chg_disabled_for_otg;
+ 	u32 pump_express_vbus_max;
+ 	u32 iinlim_percentage;
+ 	enum bq25890_chip_version chip_version;
+@@ -556,6 +557,15 @@
+ #define BQ2589X_FAST_CHARGE_IINLIM_UA	2000000
+ 
+ /*
++ * The SC89890H (BQ2589X part number 4) uses a different boost encoding
++ * from the TI BQ25890: REG0A[7:4] is (VBUS - 3.9 V) / 100 mV, and the
++ * boost current limit is an index where 0x2 selects 1.2 A.  5 V is
++ * index 11 (0x0b).
++ */
++#define SC89890H_BOOSTV_5V		0x0b
++#define SC89890H_BOOSTI_1200MA		0x02
++
++/*
+  * A USB-C supply that does not present BC1.2/Quick Charge on D+/D- still
+  * advertises its 5 V current on CC.  The WUSB3801 driver publishes that as
+  * a power supply, which lets a PD-only charger run at 5 V/3 A instead of
+@@ -1111,6 +1121,11 @@
+ 		{F_VCLAMP,	 &bq->init_data.vclamp},
+ 	};
+ 
++	if (write && bq->is_bq2589x) {
++		bq->init_data.boostv = SC89890H_BOOSTV_5V;
++		bq->init_data.boosti = SC89890H_BOOSTI_1200MA;
++	}
++
+ 	for (i = 0; i < ARRAY_SIZE(init_data); i++) {
+ 		if (write) {
+ 			ret = bq25890_field_write(bq, init_data[i].id,
+@@ -1295,11 +1310,69 @@
+ {
+ 	int ret;
+ 
++	if (bq->is_bq2589x) {
++		if (val) {
++			ret = bq25890_field_read(bq, F_CHG_CFG);
++			if (ret < 0) {
++				dev_err(bq->dev, "Reading charging state for OTG failed: %d\n",
++					ret);
++				return ret;
++			}
++			if (ret > 0) {
++				ret = bq25890_field_write(bq, F_CHG_CFG, 0);
++				if (ret < 0) {
++					dev_err(bq->dev, "Disabling charging for OTG failed: %d\n",
++						ret);
++					return ret;
++				}
++				bq->chg_disabled_for_otg = true;
++			}
++
++			ret = bq25890_field_write(bq, F_BOOSTV,
++						  SC89890H_BOOSTV_5V);
++			if (ret < 0)
++				goto err_restore_charge;
++			ret = bq25890_field_write(bq, F_BOOSTI,
++						  SC89890H_BOOSTI_1200MA);
++			if (ret < 0)
++				goto err_restore_charge;
++		}
++
++		ret = bq25890_field_write(bq, F_OTG_CFG, val);
++		if (ret < 0) {
++			if (val)
++				goto err_restore_charge;
++			dev_err(bq->dev, "Error switching to boost/charger mode: %d\n",
++				ret);
++			return ret;
++		}
++
++		if (!val && bq->chg_disabled_for_otg) {
++			ret = bq25890_field_write(bq, F_CHG_CFG, 1);
++			if (ret < 0) {
++				dev_err(bq->dev, "Re-enabling charging after OTG failed: %d\n",
++					ret);
++				return ret;
++			}
++			bq->chg_disabled_for_otg = false;
++		}
++
++		return 0;
++	}
++
+ 	ret = bq25890_field_write(bq, F_OTG_CFG, val);
+ 	if (ret < 0)
+ 		dev_err(bq->dev, "Error switching to boost/charger mode: %d\n", ret);
+ 
+ 	return ret;
++
++err_restore_charge:
++	if (bq->chg_disabled_for_otg) {
++		if (bq25890_field_write(bq, F_CHG_CFG, 1) == 0)
++			bq->chg_disabled_for_otg = false;
++	}
++	dev_err(bq->dev, "Error switching to boost/charger mode: %d\n", ret);
++	return ret;
+ }
+ 
+ static void bq25890_pump_express_work(struct work_struct *data)

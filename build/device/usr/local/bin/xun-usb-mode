@@ -1,0 +1,1323 @@
+#!/bin/sh
+# Manage the xun USB gadget profiles.
+#
+# The default profile exposes MTP (FunctionFS + uMTP-Responder), NCM and ACM.
+# MTP storage is only bind-mounted into the responder's chroot while an active
+# uid 1000 desktop session is unlocked.  The watcher also finishes deferred UDC
+# binds after an OTG host role switches back to peripheral mode.  If MTP
+# cannot start, the gadget falls back to ECM + ACM.
+
+PATH=/sbin:/usr/sbin:/bin:/usr/bin
+export PATH
+
+SELF=$(readlink -f "$0" 2>/dev/null || echo "$0")
+G=/sys/kernel/config/usb_gadget/g1
+RUN=/run/xun-mtp
+ROOT=$RUN/root
+PIDFILE=$RUN/umtprd.pid
+WATCHPID=$RUN/watcher.pid
+PROFILE=$RUN/profile
+SUSPEND=$RUN/suspend
+HIDMARK=$RUN/hid-direct
+LOG=/var/log/xun-usb-mode.log
+DPDM_LOCK=/run/xun-usb-dpdm.lock
+FFS=/dev/ffs-mtp
+FFS_CONF=/etc/umtprd/umtprd.conf
+MTP_UID=1000
+MTP_GID=1000
+DWC3=4e00000.usb
+
+log()
+{
+	printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" >>"$LOG" 2>/dev/null || true
+}
+
+pid_alive()
+{
+	[ -n "$1" ] || return 1
+	kill -0 "$1" 2>/dev/null || return 1
+	state=$(awk '{ print $3 }' "/proc/$1/stat" 2>/dev/null)
+	[ "$state" != "Z" ]
+}
+
+acquire_lock()
+{
+	if command -v flock >/dev/null 2>&1; then
+		exec 9>>"$RUN/lock"
+		flock -x 9 2>/dev/null || true
+	fi
+}
+
+release_lock()
+{
+	exec 9>&- 2>/dev/null || true
+}
+
+udc_lock_acquire()
+{
+	if command -v flock >/dev/null 2>&1; then
+		exec 8>>"$RUN/udc.lock"
+		flock -x 8 2>/dev/null || true
+	fi
+}
+
+udc_lock_try()
+{
+	if command -v flock >/dev/null 2>&1; then
+		exec 8>>"$RUN/udc.lock"
+		if ! flock -n 8 2>/dev/null; then
+			exec 8>&- 2>/dev/null || true
+			return 1
+		fi
+	fi
+	return 0
+}
+
+udc_lock_release()
+{
+	exec 8>&- 2>/dev/null || true
+}
+
+is_mounted()
+{
+	awk -v p="$1" '$2 == p { found = 1 } END { exit !found }' /proc/mounts
+}
+
+unmount_path()
+{
+	p=$1
+	is_mounted "$p" || return 0
+	if umount "$p" 2>/dev/null; then
+		return 0
+	fi
+	sleep 0.2
+	if umount "$p" 2>/dev/null; then
+		return 0
+	fi
+	umount -l "$p" 2>/dev/null || true
+	return 0
+}
+
+mounts_under_root()
+{
+	awk -v r="$ROOT" '$2 == r || index($2, r "/") == 1 { print $2; found = 1 } END { exit !found }' /proc/mounts
+}
+
+stop_process()
+{
+	pf=$1
+	[ -f "$pf" ] || return 0
+	pid=$(cat "$pf" 2>/dev/null)
+	rm -f "$pf"
+	pid_alive "$pid" || return 0
+	kill "$pid" 2>/dev/null || true
+	n=0
+	while pid_alive "$pid" && [ "$n" -lt 30 ]; do
+		sleep 0.1
+		n=$((n + 1))
+	done
+	if pid_alive "$pid"; then
+		kill -9 "$pid" 2>/dev/null || true
+	fi
+	sleep 0.1
+	return 0
+}
+
+stop_watcher()
+{
+	[ -f "$WATCHPID" ] || return 0
+	pid=$(cat "$WATCHPID" 2>/dev/null)
+	if pid_alive "$pid"; then
+		kill -TERM "$pid" 2>/dev/null || true
+		n=0
+		while pid_alive "$pid" && [ "$n" -lt 50 ]; do
+			sleep 0.1
+			n=$((n + 1))
+		done
+		if pid_alive "$pid"; then
+			kill -9 "$pid" 2>/dev/null || true
+		fi
+	fi
+	rm -f "$WATCHPID"
+	return 0
+}
+
+is_otg_host()
+{
+	for f in /sys/class/typec/port*/data_role; do
+		[ -r "$f" ] || continue
+		if grep -q '\[host\]' "$f" 2>/dev/null; then
+			return 0
+		fi
+	done
+	return 1
+}
+
+restore_otg_role()
+{
+	n=0
+	while [ "$n" -lt 30 ]; do
+		found=0
+		for rf in /sys/class/usb_role/*/role; do
+			[ -e "$rf" ] && found=1
+		done
+		[ "$found" = 1 ] && break
+		sleep 0.1
+		n=$((n + 1))
+	done
+
+	if ! is_otg_host; then
+		return 0
+	fi
+
+	restored=0
+	for rf in /sys/class/usb_role/*/role; do
+		[ -w "$rf" ] || continue
+		if echo host >"$rf" 2>/dev/null; then
+			log "resume: restored OTG host role through ${rf%/role}"
+			restored=1
+		else
+			log "resume: failed to restore OTG host role through $rf"
+		fi
+	done
+	[ "$restored" = 1 ] || log "resume: OTG host partner seen but no role switch available"
+	return 0
+}
+
+reset_dwc3()
+{
+	drv=/sys/bus/platform/drivers/dwc3
+	if [ ! -e "/sys/bus/platform/devices/$DWC3" ]; then
+		log "resume: DWC3 platform device $DWC3 not present"
+		return 0
+	fi
+	if [ ! -w "$drv/unbind" ]; then
+		log "resume: DWC3 driver unbind interface missing"
+		return 0
+	fi
+	if echo "$DWC3" >"$drv/unbind" 2>/dev/null; then
+		log "resume: unbound DWC3"
+	else
+		log "resume: DWC3 unbind failed"
+	fi
+	sleep 0.3
+	if [ -w "$drv/bind" ] && echo "$DWC3" >"$drv/bind" 2>/dev/null; then
+		log "resume: rebound DWC3"
+	else
+		log "resume: DWC3 rebind failed"
+	fi
+	sleep 0.5
+	return 0
+}
+
+hid_direct_detected()
+{
+	for f in /sys/bus/usb/devices/*:*/bInterfaceClass; do
+		[ -r "$f" ] || continue
+		[ "$(cat "$f" 2>/dev/null)" = "03" ] || continue
+		dev=${f#/sys/bus/usb/devices/}
+		dev=${dev%%:*}
+		case "$dev" in
+		*.*)
+			continue
+			;;
+		*-*)
+			rest=${dev#*-}
+			case "$rest" in
+			*.*)
+				continue
+				;;
+			esac
+			return 0
+			;;
+		esac
+	done
+	return 1
+}
+
+list_xhci()
+{
+	for d in /sys/bus/platform/devices/xhci-hcd.*; do
+		[ -e "$d" ] || continue
+		p=$(readlink -f "$d" 2>/dev/null || echo "$d")
+		case "$p" in
+		*"$DWC3"*)
+			echo "${d##*/}"
+			;;
+		esac
+	done
+}
+
+wait_xhci()
+{
+	n=0
+	while [ "$n" -lt 50 ]; do
+		devs=$(list_xhci)
+		[ -n "$devs" ] && return 0
+		sleep 0.1
+		n=$((n + 1))
+	done
+	return 1
+}
+
+xhci_rebind()
+{
+	devs=$(list_xhci)
+	if [ -z "$devs" ]; then
+		log "hid workaround: no xhci-hcd device found"
+		return 0
+	fi
+	drv=/sys/bus/platform/drivers/xhci-hcd
+	if [ ! -d "$drv" ]; then
+		log "hid workaround: xhci-hcd driver missing"
+		return 0
+	fi
+	for dev in $devs; do
+		if echo "$dev" >"$drv/unbind" 2>/dev/null; then
+			log "hid workaround: unbound $dev"
+			sleep 0.3
+			if echo "$dev" >"$drv/bind" 2>/dev/null; then
+				log "hid workaround: rebound $dev"
+			else
+				log "hid workaround: failed to rebind $dev"
+			fi
+		else
+			log "hid workaround: failed to unbind $dev"
+		fi
+	done
+	return 0
+}
+
+mtp_alive()
+{
+	[ -f "$PIDFILE" ] || return 1
+	pid=$(cat "$PIDFILE" 2>/dev/null)
+	pid_alive "$pid"
+}
+
+mtp_healthy()
+{
+	mtp_alive || return 1
+	[ -e "$FFS/ep1" ] && [ -e "$FFS/ep2" ] && [ -e "$FFS/ep3" ] || return 1
+	[ -d "$ROOT/storage/home" ] || return 1
+	[ -L "$G/configs/c.1/ffs.mtp" ] || return 1
+	return 0
+}
+
+mtp_cmd()
+{
+	cmd=$1
+	[ -f "$PIDFILE" ] || return 1
+	pid=$(cat "$PIDFILE" 2>/dev/null)
+	pid_alive "$pid" || return 1
+	nsenter=$(command -v nsenter 2>/dev/null || true)
+	[ -n "$nsenter" ] || return 1
+	"$nsenter" -t "$pid" -i /bin/umtprd "-cmd:$cmd" 8>&- 9>&- >>"$LOG" 2>&1
+}
+
+screensaver_call()
+{
+	svc=$1
+	spath=$(command -v setpriv 2>/dev/null || true)
+	if command -v timeout >/dev/null 2>&1; then
+		if [ -n "$spath" ]; then
+			timeout 3 "$spath" --reuid=1000 --regid=1000 --clear-groups \
+				env DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus \
+				dbus-send --session --print-reply --dest="$svc" \
+				/org/freedesktop/ScreenSaver "$svc.GetActive" 2>/dev/null || true
+		else
+			timeout 3 env DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus \
+				dbus-send --session --print-reply --dest="$svc" \
+				/org/freedesktop/ScreenSaver "$svc.GetActive" 2>/dev/null || true
+		fi
+	elif [ -n "$spath" ]; then
+		"$spath" --reuid=1000 --regid=1000 --clear-groups \
+			env DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus \
+			dbus-send --session --print-reply --dest="$svc" \
+			/org/freedesktop/ScreenSaver "$svc.GetActive" 2>/dev/null || true
+	else
+		env DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus \
+			dbus-send --session --print-reply --dest="$svc" \
+			/org/freedesktop/ScreenSaver "$svc.GetActive" 2>/dev/null || true
+	fi
+}
+
+screensaver_state()
+{
+	if [ ! -S /run/user/1000/bus ] || ! command -v dbus-send >/dev/null 2>&1; then
+		echo unknown
+		return 0
+	fi
+	for svc in org.freedesktop.ScreenSaver org.gnome.ScreenSaver; do
+		out=$(screensaver_call "$svc")
+		case "$out" in
+		*"boolean true"*)
+			echo locked
+			return 0
+			;;
+		*"boolean false"*)
+			echo unlocked
+			return 0
+			;;
+		esac
+	done
+	echo unknown
+	return 0
+}
+
+session_unlocked()
+{
+	command -v loginctl >/dev/null 2>&1 || return 1
+	sids=$(loginctl list-sessions --no-legend 2>/dev/null | awk '$2 == 1000 { print $1 }')
+	[ -n "$sids" ] || return 1
+	for sid in $sids; do
+		props=$(loginctl show-session "$sid" -p Active -p LockedHint 2>/dev/null)
+		active=$(printf '%s\n' "$props" | sed -n 's/^Active=//p')
+		locked=$(printf '%s\n' "$props" | sed -n 's/^LockedHint=//p')
+		[ "$active" = "yes" ] || continue
+		if [ "$locked" = "yes" ]; then
+			continue
+		fi
+		ss=$(screensaver_state)
+		if [ "$ss" = "locked" ]; then
+			continue
+		fi
+		if [ "$locked" = "no" ] || [ "$ss" = "unlocked" ]; then
+			return 0
+		fi
+	done
+	return 1
+}
+
+find_sd_mount()
+{
+	awk '
+		$1 ~ /^\/dev\/mmcblk[0-9]+p[0-9]+$/ || $1 ~ /^\/dev\/sd[a-z][0-9]+$/ {
+			if ($2 ~ /^\/run\/media\// || $2 ~ /^\/media\// || $2 ~ /^\/mnt\//) {
+				print $2
+				exit
+			}
+		}
+	' /proc/mounts
+}
+
+storage_mount_home()
+{
+	src=/home/xun
+	tgt=$ROOT/storage/home
+	[ -d "$src" ] || {
+		log "storage: $src missing"
+		return 1
+	}
+	mkdir -p "$tgt" || return 1
+	if is_mounted "$tgt"; then
+		return 0
+	fi
+	if mount --bind "$src" "$tgt"; then
+		log "storage: home bound"
+		return 0
+	fi
+	log "storage: home bind mount failed"
+	return 1
+}
+
+storage_mount_sd()
+{
+	src=$(find_sd_mount)
+	if [ -z "$src" ] && [ -d /mnt/sdcard ]; then
+		if is_mounted /mnt/sdcard; then
+			src=/mnt/sdcard
+		fi
+	fi
+	tgt=$ROOT/storage/sdcard
+	mkdir -p "$tgt" || return 1
+	if [ -n "$src" ]; then
+		cur=$(awk -v t="$tgt" '$2 == t { print $1; exit }' /proc/mounts)
+		if [ "$cur" != "$src" ]; then
+			if [ -n "$cur" ]; then
+				unmount_path "$tgt"
+			fi
+			if mount --bind "$src" "$tgt"; then
+				log "storage: SD card bound from $src"
+				return 0
+			fi
+			log "storage: SD card bind failed from $src"
+			return 1
+		fi
+		return 0
+	fi
+	if is_mounted "$tgt"; then
+		unmount_path "$tgt"
+		log "storage: SD card unmounted"
+	fi
+	return 1
+}
+
+storage_unmount()
+{
+	unmount_path "$ROOT/storage/sdcard"
+	unmount_path "$ROOT/storage/home"
+	return 0
+}
+
+configure_net()
+{
+	n=0
+	while [ ! -e /sys/class/net/usb0 ] && [ "$n" -lt 30 ]; do
+		sleep 0.1
+		n=$((n + 1))
+	done
+	[ -e /sys/class/net/usb0 ] || return 1
+	ip link set usb0 up 2>/dev/null || true
+	ip addr replace 172.16.42.1/24 dev usb0 2>/dev/null || return 1
+	pkill -x dnsmasq 2>/dev/null || true
+	if [ -x /usr/sbin/dnsmasq ]; then
+		/usr/sbin/dnsmasq --conf-file=/etc/dnsmasq-xun.conf 8>&- 9>&- 2>/dev/null || return 1
+	fi
+	return 0
+}
+
+net_healthy()
+{
+	[ -e /sys/class/net/usb0 ] || return 1
+	ip -4 addr show dev usb0 2>/dev/null | grep -q '172\.16\.42\.1/' || return 1
+	if command -v pgrep >/dev/null 2>&1; then
+		pgrep -x dnsmasq >/dev/null 2>&1 || return 1
+	fi
+	return 0
+}
+
+create_gadget_common()
+{
+	config_string=$1
+	if [ -e "$G" ]; then
+		remove_gadget
+	fi
+	mkdir "$G" || return 1
+	mkdir -p "$G/strings/0x409" "$G/configs/c.1/strings/0x409" || return 1
+	echo 0x1d6b >"$G/idVendor" || return 1
+	echo 0x0104 >"$G/idProduct" || return 1
+	echo 0x0100 >"$G/bcdDevice" 2>/dev/null || true
+	echo 0x0200 >"$G/bcdUSB" 2>/dev/null || true
+	echo Xiaomi >"$G/strings/0x409/manufacturer" || return 1
+	echo "Redmi Pad SE" >"$G/strings/0x409/product" || return 1
+	echo xun >"$G/strings/0x409/serialnumber" || return 1
+	echo "$config_string" >"$G/configs/c.1/strings/0x409/configuration" || return 1
+	return 0
+}
+
+setup_net_function()
+{
+	kind=$1
+	fn=$G/functions/$kind.usb0
+	mkdir "$fn" || return 1
+	echo 02:7a:70:61:73:01 >"$fn/dev_addr" || return 1
+	echo 02:7a:70:61:73:02 >"$fn/host_addr" || return 1
+	echo 'usb%d' >"$fn/ifname" || return 1
+	ln -sfn "$fn" "$G/configs/c.1/$kind.usb0" || return 1
+	return 0
+}
+
+setup_acm()
+{
+	mkdir "$G/functions/acm.usb0" || return 1
+	ln -sfn "$G/functions/acm.usb0" "$G/configs/c.1/acm.usb0" || return 1
+	return 0
+}
+
+setup_mtp_function()
+{
+	mkdir "$G/functions/ffs.mtp" || return 1
+	return 0
+}
+
+mount_ffs()
+{
+	mkdir -p "$FFS" || return 1
+	if is_mounted "$FFS"; then
+		unmount_path "$FFS"
+	fi
+	if ! mount -t functionfs -o uid=$MTP_UID,gid=$MTP_GID,fmode=0660,rmode=0555 mtp "$FFS"; then
+		log "functionfs mount failed"
+		return 1
+	fi
+	return 0
+}
+
+prepare_chroot()
+{
+	mkdir -p "$ROOT/bin" "$ROOT/lib" "$ROOT/usr/lib" "$ROOT/usr/bin" \
+		"$ROOT/dev" "$ROOT/proc" "$ROOT/etc/umtprd" \
+		"$ROOT/storage/home" "$ROOT/storage/sdcard" || return 1
+	cp "$FFS_CONF" "$ROOT/etc/umtprd/umtprd.conf" || {
+		log "chroot: copying umtprd.conf failed"
+		return 1
+	}
+	for d in bin lib usr/lib usr/bin; do
+		if ! is_mounted "$ROOT/$d"; then
+			if ! mount --bind "/$d" "$ROOT/$d"; then
+				log "chroot: bind /$d failed"
+				return 1
+			fi
+		fi
+	done
+	for d in bin lib usr/lib usr/bin; do
+		mount -o remount,ro,bind "$ROOT/$d" 2>/dev/null || true
+	done
+	mkdir -p "$ROOT/dev/ffs-mtp" || return 1
+	if ! is_mounted "$ROOT/dev/ffs-mtp"; then
+		if ! mount --bind "$FFS" "$ROOT/dev/ffs-mtp"; then
+			log "chroot: bind FFS failed"
+			return 1
+		fi
+	fi
+	for dev in null zero full urandom random; do
+		[ -e "/dev/$dev" ] || continue
+		[ -e "$ROOT/dev/$dev" ] || : >"$ROOT/dev/$dev"
+		if ! is_mounted "$ROOT/dev/$dev"; then
+			if ! mount --bind "/dev/$dev" "$ROOT/dev/$dev"; then
+				log "chroot: bind /dev/$dev failed"
+				return 1
+			fi
+		fi
+	done
+	if ! is_mounted "$ROOT/proc"; then
+		if ! mount -t proc -o hidepid=2,subset=pid proc "$ROOT/proc" 2>/dev/null; then
+			if ! mount -t proc -o hidepid=2 proc "$ROOT/proc" 2>/dev/null; then
+				if ! mount -t proc proc "$ROOT/proc" 2>/dev/null; then
+					log "chroot: proc mount failed"
+					return 1
+				fi
+			fi
+		fi
+	fi
+	return 0
+}
+
+start_umtprd()
+{
+	[ -x /bin/umtprd ] || {
+		log "uMTP-Responder /bin/umtprd missing"
+		return 1
+	}
+	setpriv=
+	for candidate in /usr/bin/setpriv /bin/setpriv /usr/sbin/setpriv \
+		/sbin/setpriv; do
+		if [ -x "$candidate" ] &&
+			"$candidate" --help 2>&1 | grep -q -- '--reuid'; then
+			setpriv=$candidate
+			break
+		fi
+	done
+	[ -n "$setpriv" ] || {
+		log "util-linux setpriv missing (busybox setpriv cannot drop privileges)"
+		return 1
+	}
+	chroot_bin=$(command -v chroot 2>/dev/null || echo /usr/sbin/chroot)
+	[ -x "$chroot_bin" ] || {
+		log "chroot missing"
+		return 1
+	}
+	unshare_bin=$(command -v unshare 2>/dev/null || true)
+	[ -n "$unshare_bin" ] || {
+		log "unshare missing; cannot isolate MTP IPC namespace"
+		return 1
+	}
+	unshare_flag=--ipc
+	if ! "$unshare_bin" --help 2>&1 | grep -q -- '--ipc'; then
+		unshare_flag=-i
+	fi
+
+	stop_process "$PIDFILE"
+	: >"$RUN/umtprd.log"
+	(
+		exec 8>&- 9>&- 2>/dev/null || true
+		exec 0</dev/null
+		exec >>"$RUN/umtprd.log" 2>&1
+		# A private IPC namespace keeps uMTP-Responder's SysV control
+		# queue isolated from the rest of the system.
+		exec "$unshare_bin" "$unshare_flag" "$chroot_bin" "$ROOT" \
+			"$setpriv" "--reuid=$MTP_UID" "--regid=$MTP_GID" \
+			--clear-groups /bin/umtprd -conf /etc/umtprd/umtprd.conf
+	) &
+	pid=$!
+	echo "$pid" >"$PIDFILE"
+
+	n=0
+	while [ "$n" -lt 100 ]; do
+		if ! pid_alive "$pid"; then
+			break
+		fi
+		if [ "$(cat "$G/functions/ffs.mtp/ready" 2>/dev/null)" = "1" ] &&
+			[ -e "$FFS/ep1" ] && [ -e "$FFS/ep2" ] && [ -e "$FFS/ep3" ]; then
+			log "uMTP-Responder ready (pid $pid)"
+			return 0
+		fi
+		sleep 0.1
+		n=$((n + 1))
+	done
+
+	log "uMTP-Responder did not become ready"
+	tail -n 20 "$RUN/umtprd.log" 2>/dev/null >>"$LOG" || true
+	stop_process "$PIDFILE"
+	return 1
+}
+
+start_watcher()
+{
+	stop_watcher
+	"$SELF" watch >>"$LOG" 2>&1 8>&- 9>&- &
+	wpid=$!
+	echo "$wpid" >"$WATCHPID"
+	sleep 0.2
+	if pid_alive "$wpid"; then
+		log "watcher started (pid $wpid)"
+		return 0
+	fi
+	log "watcher failed to start"
+	rm -f "$WATCHPID"
+	return 1
+}
+
+ensure_watcher()
+{
+	if [ -f "$WATCHPID" ]; then
+		wpid=$(cat "$WATCHPID" 2>/dev/null)
+		if pid_alive "$wpid"; then
+			return 0
+		fi
+	fi
+	start_watcher
+}
+
+ensure_udc_bound()
+{
+	[ -d "$G" ] || return 0
+	[ -e "$DPDM_LOCK" ] && return 0
+	[ -e "$SUSPEND" ] && return 0
+	is_otg_host && return 0
+	udc_lock_try || return 0
+	if [ -e "$DPDM_LOCK" ] || [ -e "$SUSPEND" ]; then
+		udc_lock_release
+		return 0
+	fi
+	udc=$(ls /sys/class/udc 2>/dev/null | head -n1)
+	if [ -n "$udc" ]; then
+		fn=$(cat "/sys/class/udc/$udc/function" 2>/dev/null)
+		if [ -z "$fn" ]; then
+			cur=$(cat "$G/UDC" 2>/dev/null)
+			if [ -n "$cur" ]; then
+				echo "" >"$G/UDC" 2>/dev/null || true
+				sleep 0.1
+			fi
+			if echo "$udc" >"$G/UDC" 2>/dev/null; then
+				log "watcher: bound deferred UDC $udc"
+			else
+				log "watcher: failed to bind UDC $udc"
+			fi
+		fi
+	fi
+	udc_lock_release
+	return 0
+}
+
+release_udc_for_otg_or_defer()
+{
+	# Caller must hold the UDC lock.
+	udc=$1
+	if [ -n "$udc" ]; then
+		if echo "$udc" >"$G/UDC" 2>/dev/null; then
+			log "bound UDC $udc"
+			return 0
+		fi
+		if is_otg_host || [ ! -e "/sys/class/udc/$udc" ]; then
+			log "UDC $udc disappeared during bind; deferring"
+			return 0
+		fi
+		log "failed to bind UDC $udc"
+		return 1
+	fi
+	if is_otg_host; then
+		log "OTG host active; deferring UDC bind"
+	else
+		log "no UDC present; deferring UDC bind"
+	fi
+	return 0
+}
+
+rebind_udc()
+{
+	[ -d "$G" ] || return 1
+	udc_lock_acquire
+	if [ -e "$DPDM_LOCK" ]; then
+		log "reconnect: DPDM lock appeared; skipping UDC rebind"
+		udc_lock_release
+		return 1
+	fi
+	if [ -e "$SUSPEND" ]; then
+		log "reconnect: suspend marker present; skipping UDC rebind"
+		udc_lock_release
+		return 1
+	fi
+	if is_otg_host; then
+		log "reconnect: OTG host role active; skipping UDC rebind"
+		udc_lock_release
+		return 1
+	fi
+	udc=$(ls /sys/class/udc 2>/dev/null | head -n1)
+	if [ -z "$udc" ]; then
+		udc_lock_release
+		return 1
+	fi
+	cur=$(cat "$G/UDC" 2>/dev/null)
+	if [ -n "$cur" ]; then
+		echo "" >"$G/UDC" 2>/dev/null || true
+		sleep 0.2
+	fi
+	if ! echo "$udc" >"$G/UDC" 2>/dev/null; then
+		udc_lock_release
+		log "reconnect: failed to bind UDC $udc"
+		return 1
+	fi
+	udc_lock_release
+	log "rebound UDC $udc"
+	return 0
+}
+
+remove_gadget()
+{
+	[ -d "$G" ] || return 0
+	if [ -w "$G/UDC" ]; then
+		cur=$(cat "$G/UDC" 2>/dev/null)
+		if [ -n "$cur" ]; then
+			echo "" >"$G/UDC" 2>/dev/null || true
+			sleep 0.2
+		fi
+	fi
+	for cfg in "$G"/configs/*; do
+		[ -d "$cfg" ] || continue
+		for item in "$cfg"/*; do
+			[ -L "$item" ] && rm -f "$item"
+		done
+		if [ -d "$cfg/strings" ]; then
+			for s in "$cfg/strings"/*; do
+				[ -d "$s" ] && rmdir "$s" 2>/dev/null || true
+			done
+			rmdir "$cfg/strings" 2>/dev/null || true
+		fi
+		rmdir "$cfg" 2>/dev/null || true
+	done
+	if [ -d "$G/functions" ]; then
+		for f in "$G/functions"/*; do
+			[ -d "$f" ] && rmdir "$f" 2>/dev/null || true
+		done
+	fi
+	if [ -d "$G/strings" ]; then
+		for s in "$G/strings"/*; do
+			[ -d "$s" ] && rmdir "$s" 2>/dev/null || true
+		done
+	fi
+	n=0
+	while [ -d "$G" ] && [ "$n" -lt 20 ]; do
+		rmdir "$G" 2>/dev/null && break
+		sleep 0.1
+		n=$((n + 1))
+	done
+	if [ -d "$G" ]; then
+		log "warning: could not remove $G"
+	fi
+	return 0
+}
+
+teardown_all()
+{
+	log "teardown: starting"
+	stop_watcher
+	if [ -d "$G" ]; then
+		udc_lock_acquire
+		cur=$(cat "$G/UDC" 2>/dev/null)
+		if [ -n "$cur" ]; then
+			echo "" >"$G/UDC" 2>/dev/null || true
+			sleep 0.3
+		fi
+		udc_lock_release
+	fi
+	stop_process "$PIDFILE"
+	storage_unmount
+	if [ -d "$ROOT" ]; then
+		if is_mounted "$ROOT/proc"; then
+			unmount_path "$ROOT/proc"
+		fi
+		for dev in null zero full urandom random ffs-mtp; do
+			if is_mounted "$ROOT/dev/$dev"; then
+				unmount_path "$ROOT/dev/$dev"
+			fi
+		done
+		for d in usr/bin usr/lib lib bin; do
+			if is_mounted "$ROOT/$d"; then
+				unmount_path "$ROOT/$d"
+			fi
+		done
+	fi
+	if is_mounted "$FFS"; then
+		unmount_path "$FFS"
+	fi
+	udc_lock_acquire
+	remove_gadget
+	udc_lock_release
+	if [ -d "$ROOT" ]; then
+		if mounts_under_root >/dev/null; then
+			log "warning: refusing to remove $ROOT; mounts still present:"
+			mounts_under_root >>"$LOG" 2>/dev/null || true
+		else
+			rm -rf "$ROOT"
+		fi
+	fi
+	rm -f "$PROFILE"
+	log "teardown: complete"
+	return 0
+}
+
+build_mtp_profile()
+{
+	log "profile: building MTP+NCM+ACM"
+	command -v nsenter >/dev/null 2>&1 || {
+		log "nsenter missing; cannot control MTP storage"
+		return 1
+	}
+	create_gadget_common "MTP+NCM+ACM" || {
+		log "profile: gadget setup failed"
+		return 1
+	}
+	setup_net_function ncm || {
+		log "profile: NCM function failed"
+		return 1
+	}
+	setup_acm || {
+		log "profile: ACM function failed"
+		return 1
+	}
+	setup_mtp_function || {
+		log "profile: FunctionFS function failed"
+		return 1
+	}
+	mount_ffs || return 1
+	prepare_chroot || return 1
+	start_umtprd || return 1
+	ln -sfn "$G/functions/ffs.mtp" "$G/configs/c.1/ffs.mtp" || {
+		log "profile: linking ffs.mtp failed"
+		return 1
+	}
+
+	udc_lock_acquire
+	if [ -e "$DPDM_LOCK" ]; then
+		log "DPDM lock active; deferring UDC bind"
+		udc_lock_release
+	else
+		udc=$(ls /sys/class/udc 2>/dev/null | head -n1)
+		if ! release_udc_for_otg_or_defer "$udc"; then
+			udc_lock_release
+			return 1
+		fi
+		udc_lock_release
+	fi
+
+	echo mtp >"$PROFILE"
+	start_watcher || log "warning: watcher failed to start"
+	return 0
+}
+
+build_ecm_profile()
+{
+	log "profile: building ECM+ACM"
+	create_gadget_common "ECM+ACM" || {
+		log "profile: gadget setup failed"
+		return 1
+	}
+	setup_net_function ecm || {
+		log "profile: ECM function failed"
+		return 1
+	}
+	setup_acm || {
+		log "profile: ACM function failed"
+		return 1
+	}
+
+	bound=0
+	udc_lock_acquire
+	if [ -e "$DPDM_LOCK" ]; then
+		log "DPDM lock active; deferring ECM UDC bind"
+		udc_lock_release
+	else
+		udc=$(ls /sys/class/udc 2>/dev/null | head -n1)
+		if [ -n "$udc" ]; then
+			if echo "$udc" >"$G/UDC" 2>/dev/null; then
+				bound=1
+				log "bound UDC $udc"
+			elif is_otg_host || [ ! -e "/sys/class/udc/$udc" ]; then
+				log "UDC $udc disappeared during bind; deferring"
+			else
+				log "failed to bind UDC $udc"
+				udc_lock_release
+				return 1
+			fi
+		else
+			if is_otg_host; then
+				log "OTG host active; deferring ECM UDC bind"
+			else
+				log "no UDC present; deferring ECM UDC bind"
+			fi
+		fi
+		udc_lock_release
+	fi
+
+	if [ "$bound" = 1 ]; then
+		sleep 0.2
+		configure_net || log "profile: network not ready after ECM bind"
+	fi
+	echo ecm >"$PROFILE"
+	return 0
+}
+
+build_default_profile()
+{
+	teardown_all
+	if build_mtp_profile; then
+		return 0
+	fi
+	log "MTP profile failed; falling back to ECM+ACM"
+	teardown_all
+	if build_ecm_profile; then
+		return 0
+	fi
+	log "ECM fallback profile failed"
+	teardown_all
+	return 1
+}
+
+watch_cleanup()
+{
+	log "watcher: stopping"
+	if mtp_alive; then
+		mtp_cmd lock >/dev/null 2>&1 || true
+		sleep 0.3
+	fi
+	storage_unmount
+	rm -f "$WATCHPID"
+	exit 0
+}
+
+cmd_watch()
+{
+	exec 8>&- 9>&- 2>/dev/null || true
+	echo "$$" >"$WATCHPID"
+	trap 'watch_cleanup' TERM INT HUP
+	if mtp_alive; then
+		mtp_cmd lock >/dev/null 2>&1 || true
+	fi
+	sleep 0.3
+	storage_unmount
+	state=locked
+	mount_warned=0
+	net_warned=0
+	log "watcher: started (pid $$)"
+
+	while :; do
+		if ! mtp_alive; then
+			log "watcher: uMTP-Responder exited"
+			storage_unmount
+			rm -f "$WATCHPID"
+			exit 0
+		fi
+
+		if [ -e "$SUSPEND" ]; then
+			if [ "$state" = "unlocked" ]; then
+				mtp_cmd lock >/dev/null 2>&1 || true
+				sleep 0.3
+				storage_unmount
+				state=locked
+			elif is_mounted "$ROOT/storage/home" || is_mounted "$ROOT/storage/sdcard"; then
+				storage_unmount
+			fi
+			sleep 1
+			continue
+		fi
+
+		if [ -e "$DPDM_LOCK" ]; then
+			sleep 1
+			continue
+		fi
+
+		ensure_udc_bound
+
+		udc_now=$(ls /sys/class/udc 2>/dev/null | head -n1)
+		if [ -n "$udc_now" ] && [ -n "$(cat "/sys/class/udc/$udc_now/function" 2>/dev/null)" ]; then
+			if ! net_healthy; then
+				if configure_net; then
+					net_warned=0
+					log "watcher: network configured on usb0"
+				elif [ "$net_warned" != 1 ]; then
+					log "watcher: network setup failed"
+					net_warned=1
+				fi
+			else
+				net_warned=0
+			fi
+		else
+			net_warned=0
+		fi
+
+		if session_unlocked; then
+			if [ "$state" != "unlocked" ]; then
+				if storage_mount_home; then
+					storage_mount_sd || true
+					if mtp_cmd unlock; then
+						state=unlocked
+						mount_warned=0
+						log "watcher: session unlocked; storage exposed"
+					else
+						log "watcher: unlock command failed"
+						storage_unmount
+					fi
+				elif [ "$mount_warned" != 1 ]; then
+					log "watcher: home storage mount failed"
+					mount_warned=1
+				fi
+			else
+				storage_mount_sd || true
+			fi
+		else
+			if [ "$state" = "unlocked" ]; then
+				mtp_cmd lock >/dev/null 2>&1 || log "watcher: lock command failed"
+				sleep 0.3
+				storage_unmount
+				state=locked
+				mount_warned=0
+				log "watcher: session locked; storage hidden"
+			elif is_mounted "$ROOT/storage/home" || is_mounted "$ROOT/storage/sdcard"; then
+				storage_unmount
+			fi
+		fi
+
+		sleep 1
+	done
+}
+
+cmd_default()
+{
+	acquire_lock
+	rm -f "$SUSPEND"
+	if build_default_profile; then
+		log "default USB profile ready"
+		release_lock
+		return 0
+	fi
+	log "default USB profile failed"
+	release_lock
+	return 1
+}
+
+cmd_ecm()
+{
+	acquire_lock
+	rm -f "$SUSPEND"
+	teardown_all
+	if build_ecm_profile; then
+		log "forced ECM USB profile ready"
+		release_lock
+		return 0
+	fi
+	log "forced ECM USB profile failed"
+	release_lock
+	return 1
+}
+
+cmd_reconnect()
+{
+	acquire_lock
+	if [ -e "$DPDM_LOCK" ]; then
+		log "reconnect: skipped (DPDM lock)"
+		release_lock
+		return 0
+	fi
+	if [ -e "$SUSPEND" ]; then
+		log "reconnect: skipped (suspend)"
+		release_lock
+		return 0
+	fi
+	if is_otg_host; then
+		log "reconnect: skipped (OTG host role)"
+		release_lock
+		return 0
+	fi
+
+	profile=$(cat "$PROFILE" 2>/dev/null)
+	case "$profile" in
+	mtp)
+		if mtp_healthy; then
+			log "reconnect: MTP profile healthy; rebinding UDC"
+			if rebind_udc; then
+				ensure_watcher
+			else
+				log "reconnect: UDC rebind skipped/failed"
+				ensure_watcher
+			fi
+		else
+			log "reconnect: MTP profile unhealthy; rebuilding"
+			build_default_profile || log "reconnect: rebuild failed"
+		fi
+		;;
+	ecm)
+		if [ -d "$G" ] && [ -L "$G/configs/c.1/ecm.usb0" ]; then
+			log "reconnect: ECM profile; rebinding UDC"
+			if rebind_udc; then
+				configure_net || log "reconnect: network not ready"
+			else
+				log "reconnect: UDC rebind skipped/failed"
+			fi
+		else
+			log "reconnect: ECM gadget missing; rebuilding"
+			teardown_all
+			build_ecm_profile || log "reconnect: ECM rebuild failed"
+		fi
+		;;
+	*)
+		log "reconnect: no active profile; building default"
+		build_default_profile || log "reconnect: default rebuild failed"
+		;;
+	esac
+
+	release_lock
+	return 0
+}
+
+cmd_suspend()
+{
+	acquire_lock
+	log "suspend: preparing USB gadget"
+	: >"$SUSPEND"
+	stop_watcher
+	if hid_direct_detected; then
+		: >"$HIDMARK"
+		log "suspend: directly connected HID detected; xHCI resume workaround armed"
+	else
+		rm -f "$HIDMARK"
+		log "suspend: no directly connected HID detected"
+	fi
+	if mtp_alive; then
+		mtp_cmd lock || log "suspend: umtprd lock failed"
+		sleep 0.3
+	fi
+	storage_unmount
+	log "suspend: storage locked and hidden"
+	release_lock
+	return 0
+}
+
+cmd_resume()
+{
+	acquire_lock
+	had_hid=0
+	[ -e "$HIDMARK" ] && had_hid=1
+	log "resume: rebuilding USB gadget (hid_workaround=$had_hid)"
+	teardown_all
+	reset_dwc3
+	restore_otg_role
+	if [ "$had_hid" = 1 ]; then
+		if wait_xhci; then
+			xhci_rebind
+		else
+			log "hid workaround: no xhci-hcd device found after resume"
+		fi
+		rm -f "$HIDMARK"
+	fi
+	if build_default_profile; then
+		log "resume: USB profile ready"
+	else
+		log "resume: USB profile failed"
+	fi
+	rm -f "$SUSPEND"
+	release_lock
+	return 0
+}
+
+cmd_lock()
+{
+	acquire_lock
+	if mtp_alive; then
+		mtp_cmd lock || log "lock: umtprd lock command failed"
+		sleep 0.3
+	fi
+	storage_unmount
+	log "lock: storage locked"
+	release_lock
+	return 0
+}
+
+cmd_unlock()
+{
+	acquire_lock
+	if ! mtp_alive; then
+		log "unlock: uMTP-Responder not running"
+		release_lock
+		return 1
+	fi
+	if ! session_unlocked; then
+		log "unlock: no active unlocked uid 1000 session"
+		release_lock
+		return 1
+	fi
+	if ! storage_mount_home; then
+		release_lock
+		return 1
+	fi
+	storage_mount_sd || true
+	if ! mtp_cmd unlock; then
+		log "unlock: umtprd unlock command failed"
+		storage_unmount
+		release_lock
+		return 1
+	fi
+	log "unlock: storage exposed"
+	release_lock
+	return 0
+}
+
+if [ "${1:-}" != "is-host" ]; then
+	mkdir -p "$RUN" /var/log 2>/dev/null || true
+	mount --make-rprivate "$RUN" 2>/dev/null || true
+fi
+
+case "${1:-}" in
+default)
+	cmd_default
+	;;
+ecm|fallback)
+	cmd_ecm
+	;;
+reconnect)
+	cmd_reconnect
+	;;
+suspend)
+	cmd_suspend
+	;;
+resume)
+	cmd_resume
+	;;
+lock)
+	cmd_lock
+	;;
+unlock)
+	cmd_unlock
+	;;
+watch)
+	cmd_watch
+	;;
+is-host)
+	is_otg_host
+	;;
+*)
+	echo "usage: $0 {default|ecm|reconnect|suspend|resume|lock|unlock|watch|is-host}" >&2
+	exit 2
+	;;
+esac

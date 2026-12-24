@@ -209,14 +209,21 @@ the tablet. The "gesture mode on"/"double tap" messages are at debug level.
 deep suspend. The power key is the reliable wake source; a PMIC RTC alarm
 woke the system only once out of several attempts, so it is not used.
 
-After resuming, the dwc3 controller does not re-enumerate the configfs
-gadget: the host loses the ECM network and the serial console. The elogind
-hook `50-usb-gadget.sh` (in `/usr/libexec/elogind/system-sleep`) unbinds and
-binds dwc3 again, binds the UDC and restores `usb0` and dnsmasq; the gadget
-then comes back a few seconds after the wake. The hook logs to
-`/var/log/xun-sleep.log` and retries the UDC bind once if `usb0` does not
-appear. The same hook is the place to put anything else that has to be redone
-after a resume.
+The elogind hook `50-usb-gadget.sh` (in `/usr/libexec/elogind/system-sleep`)
+runs `xun-usb-mode suspend` before sleep and `xun-usb-mode resume` after it.
+Before sleep it hides MTP storage and stops the watcher. On resume it tears the
+gadget down, resets dwc3, restores the OTG role if a host partner is still
+attached, and rebuilds the default MTP + NCM + ACM profile (or the ECM
+fallback); the gadget then comes back a few seconds after the wake. The hook
+and `xun-usb-mode` log to `/var/log/xun-sleep.log` and
+`/var/log/xun-usb-mode.log`.
+
+Directly connected HID devices (keyboards/mice on the OTG port) can be lost
+across deep suspend because the xHCI resume path on this controller does not
+recover the port. When the suspend hook sees a direct HID interface it records
+`/run/xun-mtp/hid-direct`, and resume unbinds and rebinds the `xhci-hcd`
+platform device before rebuilding the gadget, which re-enumerates the HID
+device along with the peripheral profile.
 
 The system dconf keeps the tablet awake on external power
 (`sleep-inactive-ac-type='nothing'`) because the USB gadget is the

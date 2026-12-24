@@ -1,11 +1,31 @@
 #!/bin/sh
 # The dwc3 controller does not re-enumerate the configfs gadget after resume;
-# reset the controller and bind the UDC again so the host gets the ECM
-# network and the ACM console back. Also recreate the GNOME session's IBus
-# input context, which goes stale across suspend.
-[ "$1" = "post" ] || exit 0
-
+# xun-usb-mode tears the gadget down before suspend (locking any MTP storage),
+# resets the controller and rebuilds the default profile on resume. It also
+# rebinds xHCI when a HID device was connected directly over OTG, because the
+# xHCI resume path does not recover the port on this controller.
+USB_MODE=/usr/local/bin/xun-usb-mode
 log=/var/log/xun-sleep.log
+
+case "$1" in
+pre)
+	if [ -x "$USB_MODE" ]; then
+		"$USB_MODE" suspend >>"$log" 2>&1
+	fi
+	exit 0
+	;;
+post)
+	if [ -x "$USB_MODE" ]; then
+		"$USB_MODE" resume >>"$log" 2>&1
+		exit 0
+	fi
+	;;
+*)
+	exit 0
+	;;
+esac
+
+# Fallback for images without xun-usb-mode: rebind the ECM+ACM gadget.
 G=/sys/kernel/config/usb_gadget/g1
 echo "resume hook: $(date)" >>"$log"
 [ -d "$G" ] || exit 0

@@ -6,12 +6,17 @@
 # The charger driver starts its DPDM work shortly after VBUS appears. Poll
 # quickly so the pull-up is down before its first forced detection, then
 # restore the existing gadget binding without resetting the DWC3 controller.
+# The release/restore window holds the same UDC lock xun-usb-mode uses, so a
+# concurrent teardown or rebind cannot lose track of the binding.
 (
 	POWER=/sys/class/power_supply/bq25890-charger-0/online
 	G=/sys/kernel/config/usb_gadget/g1
 	LOCK=/run/xun-usb-dpdm.lock
+	RUN=/run/xun-mtp
+	UDC_LOCK=$RUN/udc.lock
 	LOG=/var/log/xun-usb-dpdm.log
 	trap 'rm -f "$LOCK"' EXIT HUP INT TERM
+	mkdir -p "$RUN"
 
 	# Wait for the charger power-supply device to register.
 	while [ ! -r "$POWER" ]; do sleep 0.2; done
@@ -29,24 +34,29 @@
 		[ "$online" = 1 ] || continue
 
 		[ -d "$G" ] || continue
-		udc=$(cat "$G/UDC" 2>/dev/null)
-		[ -n "$udc" ] || continue
+		[ -e "$RUN/suspend" ] && continue
 
 		: >"$LOCK"
-		echo "charger attached; releasing gadget pull-up for DPDM: $(date)" >>"$LOG"
-		if echo "" >"$G/UDC" 2>>"$LOG"; then
-			# BQ2589X forced-DPDM polling can take up to 500 ms per pass;
-			# allow the attach pass and one retry (up to 500 ms each) to finish.
-			sleep 2
-			if [ -e "/sys/class/udc/$udc" ]; then
-				echo "$udc" >"$G/UDC" 2>>"$LOG" &&
-					echo "restored gadget binding: $udc" >>"$LOG"
+		(
+			flock -x 9
+			udc=$(cat "$G/UDC" 2>/dev/null)
+			[ -n "$udc" ] || exit 0
+			[ -e "$RUN/suspend" ] && exit 0
+			echo "charger attached; releasing gadget pull-up for DPDM: $(date)" >>"$LOG"
+			if echo "" >"$G/UDC" 2>>"$LOG"; then
+				# BQ2589X forced-DPDM polling can take up to 500 ms per pass;
+				# allow the attach pass and one retry (up to 500 ms each) to finish.
+				sleep 2
+				if [ -e "/sys/class/udc/$udc" ]; then
+					echo "$udc" >"$G/UDC" 2>>"$LOG" &&
+						echo "restored gadget binding: $udc" >>"$LOG"
+				else
+					echo "UDC $udc disappeared; gadget will be rebound by recovery watcher" >>"$LOG"
+				fi
 			else
-				echo "UDC $udc disappeared; gadget will be rebound by recovery watcher" >>"$LOG"
+				echo "failed to release gadget pull-up" >>"$LOG"
 			fi
-		else
-			echo "failed to release gadget pull-up" >>"$LOG"
-		fi
+		) 9>"$UDC_LOCK"
 		rm -f "$LOCK"
 	done
 ) &

@@ -19,12 +19,50 @@ mountpoint -q /dev/pts || mount -t devpts devpts /dev/pts
 mountpoint -q /run || mount -t tmpfs -o mode=0755,nosuid,nodev tmpfs /run
 mkdir -p /run/systemd/seats /run/user
 
-# udev: devtmpfs only creates the nodes, the seat devices have to be coldplugged
+# udev: devtmpfs only creates the nodes, the seat devices have to be coldplugged.
+# Bound the worker count: the default scales with CPUs and can starve the
+# initramfs switch-root on this SoC, leaving GDM without a seat. Validate the
+# coldplug and retry if udevd died or only a partial database was built.
+udev_running()
+{
+	if command -v pidof >/dev/null 2>&1; then
+		pidof udevd >/dev/null 2>&1
+	elif command -v pgrep >/dev/null 2>&1; then
+		pgrep -x udevd >/dev/null 2>&1
+	else
+		return 0
+	fi
+}
+
+start_udevd()
+{
+	udevd --daemon --children-max=4 2>/dev/null || udevd --daemon 2>/dev/null
+}
+
 if command -v udevd >/dev/null 2>&1; then
-	udevd --daemon
-	udevadm trigger --action=add
-	udevadm settle --timeout=30
+	start_udevd
+	n=0
+	while [ "$n" -lt 3 ]; do
+		udevadm trigger --action=add 2>/dev/null || true
+		settle=1
+		udevadm settle --timeout=60 2>/dev/null && settle=0
+		if ! udev_running; then
+			start_udevd
+			settle=1
+		fi
+		if [ "$settle" = 0 ] && [ -c /dev/null ] &&
+			[ -n "$(ls /run/udev/data 2>/dev/null | head -n1)" ]; then
+			break
+		fi
+		n=$((n + 1))
+		sleep 1
+	done
 fi
+# Keep the desktop from ever starting without a usable /dev/null.
+if [ ! -c /dev/null ]; then
+	mknod -m 666 /dev/null c 1 3 2>/dev/null || true
+fi
+chmod 666 /dev/null 2>/dev/null || true
 
 # The flashed image is smaller than the userdata partition. Grow the
 # filesystem once udev has created the by-label links; an already full
@@ -37,21 +75,27 @@ if command -v resize2fs >/dev/null 2>&1; then
 	resize2fs "$rootdev" >/dev/null 2>&1 || true
 fi
 
-# USB gadget: serial console on ttyGS0 and the ECM link to the host
-G=/sys/kernel/config/usb_gadget/g1
-if [ -d "$G" ]; then
-	udc=$(ls /sys/class/udc 2>/dev/null | head -n1)
-	if [ -n "$udc" ]; then
-		echo "" >"$G/UDC" 2>/dev/null
-		sleep 0.2
-		echo "$udc" >"$G/UDC"
+# USB gadget: MTP + NCM + ACM by default, with the serial console on ttyGS0
+# and the network link on usb0.
+USB_MODE=/usr/local/bin/xun-usb-mode
+if [ -x "$USB_MODE" ]; then
+	"$USB_MODE" default >>/var/log/xun-usb-mode.log 2>&1 || true
+else
+	G=/sys/kernel/config/usb_gadget/g1
+	if [ -d "$G" ]; then
+		udc=$(ls /sys/class/udc 2>/dev/null | head -n1)
+		if [ -n "$udc" ]; then
+			echo "" >"$G/UDC" 2>/dev/null
+			sleep 0.2
+			echo "$udc" >"$G/UDC"
+		fi
+		sleep 1
 	fi
-	sleep 1
-fi
-if [ -e /sys/class/net/usb0 ]; then
-	ip link set usb0 up 2>/dev/null
-	ip addr replace 172.16.42.1/24 dev usb0 2>/dev/null
-	/usr/sbin/dnsmasq --conf-file=/etc/dnsmasq-xun.conf
+	if [ -e /sys/class/net/usb0 ]; then
+		ip link set usb0 up 2>/dev/null
+		ip addr replace 172.16.42.1/24 dev usb0 2>/dev/null
+		/usr/sbin/dnsmasq --conf-file=/etc/dnsmasq-xun.conf
+	fi
 fi
 if [ -x /usr/sbin/sshd ]; then
 	ssh-keygen -A 2>/dev/null

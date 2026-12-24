@@ -3,15 +3,28 @@
 #
 # The dwc3 gadget does not always re-arm its pull-up after the cable has been
 # removed while Linux is running; the host then sees no new USB device even
-# though the tablet is alive. Watch the UDC state and rebound it after a few
-# seconds without a configured link. Re-apply the ECM address and DHCP
-# server as well, because usb0 may be recreated by the rebind.
+# though the tablet is alive. Watch the UDC state and hand recovery to
+# xun-usb-mode, which knows the active composite profile (MTP or ECM) and
+# re-applies the network configuration as well.
 (
 	while :; do
 		sleep 2
 
-		# The charger-detection worker owns the pull-up during this window.
+		# The charger-detection worker and suspend hook own the pull-up
+		# during their windows.
 		[ -e /run/xun-usb-dpdm.lock ] && { miss=0; continue; }
+		[ -e /run/xun-mtp/suspend ] && { miss=0; continue; }
+		if [ -x /usr/local/bin/xun-usb-mode ]; then
+			/usr/local/bin/xun-usb-mode is-host && { miss=0; continue; }
+		fi
+
+		# Without VBUS there is no link to recover; skip the pull-up cycle
+		# while running on battery or when nothing is plugged in.
+		power=/sys/class/power_supply/bq25890-charger-0/online
+		if [ -r "$power" ] && [ "$(cat "$power" 2>/dev/null)" = "0" ]; then
+			miss=0
+			continue
+		fi
 
 		udc=$(ls /sys/class/udc 2>/dev/null | head -n1)
 		[ -n "$udc" ] || continue
@@ -22,11 +35,18 @@
 		[ "$miss" -lt 3 ] && continue
 		miss=0
 
+		# Re-check immediately before acting; DPDM or suspend may have
+		# started while the UDC state was being inspected.
+		[ -e /run/xun-usb-dpdm.lock ] && continue
+		[ -e /run/xun-mtp/suspend ] && continue
+
+		if [ -x /usr/local/bin/xun-usb-mode ]; then
+			/usr/local/bin/xun-usb-mode reconnect >>/var/log/xun-usb-reconnect.log 2>&1
+			continue
+		fi
+
 		G=/sys/kernel/config/usb_gadget/g1
 		[ -d "$G" ] || continue
-		# Re-check immediately before rebinding; DPDM may have started
-		# while the UDC state was being inspected.
-		[ -e /run/xun-usb-dpdm.lock ] && continue
 		echo "" >"$G/UDC" 2>/dev/null
 		sleep 0.2
 		echo "$udc" >"$G/UDC" 2>/dev/null

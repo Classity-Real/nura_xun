@@ -134,6 +134,20 @@ if ! grep -q 'wusb3801_psy' "$SRC/drivers/usb/typec/wusb3801.c"; then
 		exit 1
 	}
 fi
+# SC89890H boost encoding (5 V / 1.2 A) and charging/boost mutual exclusion.
+if ! grep -q 'SC89890H_BOOSTV_5V' "$SRC/drivers/power/supply/bq25890_charger.c"; then
+	patch -d "$SRC" -p1 -s -N <"$ROOT/patches/bq2589x-sc89890h-otg.patch" || {
+		echo "SC89890H OTG patch did not apply cleanly" >&2
+		exit 1
+	}
+fi
+# WUSB3801 drives the DWC3 role switch from the detected Type-C partner.
+if ! grep -q 'wusb3801_detect_role' "$SRC/drivers/usb/typec/wusb3801.c"; then
+	patch -d "$SRC" -p1 -s -N <"$ROOT/patches/wusb3801-typec-role-switch.patch" || {
+		echo "WUSB3801 role-switch patch did not apply cleanly" >&2
+		exit 1
+	}
+fi
 
 # --- board files ---------------------------------------------------------
 cp "$ROOT/kernel-dts/sm6225-xiaomi-xun.dts" "$SRC/$DTS_DIR/"

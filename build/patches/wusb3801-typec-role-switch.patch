@@ -1,0 +1,137 @@
+--- a/drivers/usb/typec/wusb3801.c
++++ b/drivers/usb/typec/wusb3801.c
+@@ -10,6 +10,7 @@
+ #include <linux/power_supply.h>
+ #include <linux/regmap.h>
+ #include <linux/regulator/consumer.h>
++#include <linux/usb/role.h>
+ #include <linux/usb/typec.h>
+ 
+ #define WUSB3801_REG_DEVICE_ID		0x01
+@@ -91,12 +92,14 @@
+ 	struct typec_port	*port;
+ 	struct regmap		*regmap;
+ 	struct regulator	*vbus_supply;
++	struct fwnode_handle	*connector;
+ 	struct power_supply	*psy;
+ 	struct power_supply_desc psy_desc;
+ 	unsigned int		partner_type;
+ 	enum typec_port_type	port_type;
+ 	enum typec_pwr_opmode	pwr_opmode;
+ 	bool			vbus_on;
++	enum usb_role		role;
+ };
+ 
+ static enum typec_role wusb3801_get_default_role(struct wusb3801 *wusb3801)
+@@ -306,11 +309,41 @@
+ 			    wusb3801_map_port_type(wusb3801->port_type));
+ }
+ 
++static enum usb_role wusb3801_detect_role(unsigned int partner_type)
++{
++	switch (partner_type) {
++	case WUSB3801_STAT_PARTNER_SNK:
++		return USB_ROLE_HOST;
++	case WUSB3801_STAT_PARTNER_SRC:
++		return USB_ROLE_DEVICE;
++	default:
++		return USB_ROLE_NONE;
++	}
++}
++
++static int wusb3801_set_role(struct wusb3801 *wusb3801, enum usb_role role)
++{
++	struct usb_role_switch *role_sw;
++	int ret;
++
++	role_sw = fwnode_usb_role_switch_get(wusb3801->connector);
++	if (IS_ERR(role_sw))
++		return PTR_ERR(role_sw);
++	if (!role_sw)
++		return -ENODEV;
++
++	ret = usb_role_switch_set_role(role_sw, role);
++	usb_role_switch_put(role_sw);
++
++	return ret;
++}
++
+ static void wusb3801_hw_update(struct wusb3801 *wusb3801)
+ {
+ 	struct typec_port *port = wusb3801->port;
+ 	struct device *dev = wusb3801->dev;
+ 	unsigned int partner_type, status;
++	enum usb_role role;
+ 	int ret;
+ 
+ 	ret = regmap_read(wusb3801->regmap, WUSB3801_REG_STAT, &status);
+@@ -336,6 +369,16 @@
+ 		}
+ 	}
+ 
++	role = wusb3801_detect_role(partner_type);
++	if (role != wusb3801->role) {
++		ret = wusb3801_set_role(wusb3801, role);
++		if (ret)
++			dev_warn(dev, "Failed to set USB role %s: %d\n",
++				 usb_role_string(role), ret);
++		else
++			wusb3801->role = role;
++	}
++
+ 	if (partner_type != wusb3801->partner_type) {
+ 		struct typec_partner_desc desc = {};
+ 		enum typec_data_role data_role;
+@@ -415,6 +458,7 @@
+ {
+ 	struct device *dev = &client->dev;
+ 	struct fwnode_handle *connector;
++	struct usb_role_switch *role_sw;
+ 	struct wusb3801 *wusb3801;
+ 	struct power_supply_config psy_cfg = {};
+ 	const char *cap_str;
+@@ -444,6 +488,19 @@
+ 	if (!connector)
+ 		return -ENODEV;
+ 
++	role_sw = fwnode_usb_role_switch_get(connector);
++	if (IS_ERR(role_sw)) {
++		ret = PTR_ERR(role_sw);
++		if (ret == -EPROBE_DEFER) {
++			fwnode_handle_put(connector);
++			return ret;
++		}
++		dev_warn(dev, "No USB role switch: %d\n", ret);
++	} else {
++		usb_role_switch_put(role_sw);
++	}
++	wusb3801->connector = connector;
++
+ 	ret = typec_get_fw_cap(&wusb3801->cap, connector);
+ 	if (ret)
+ 		goto err_put_connector;
+@@ -499,14 +556,12 @@
+ 	if (ret)
+ 		goto err_unregister_port;
+ 
+-	fwnode_handle_put(connector);
+-
+ 	return 0;
+ 
+ err_unregister_port:
+ 	typec_unregister_port(wusb3801->port);
+ err_put_connector:
+-	fwnode_handle_put(connector);
++	fwnode_handle_put(wusb3801->connector);
+ 
+ 	return ret;
+ }
+@@ -523,6 +578,8 @@
+ 
+ 	if (wusb3801->vbus_on)
+ 		regulator_disable(wusb3801->vbus_supply);
++	wusb3801_set_role(wusb3801, USB_ROLE_NONE);
++	fwnode_handle_put(wusb3801->connector);
+ }
+ 
+ static const struct of_device_id wusb3801_of_match[] = {

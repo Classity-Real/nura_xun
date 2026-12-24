@@ -25,7 +25,7 @@ ti,termination-current = <450000>;
 ti,precharge-current = <128000>;
 ti,minimum-sys-voltage = <3500000>;
 ti,boost-voltage = <5000000>;               /* OTG boost */
-ti,boost-max-current = <1500000>;
+ti,boost-max-current = <1200000>;
 ti,enable-termination;
 ```
 
@@ -84,8 +84,10 @@ current from the DTS this draws the full 18 W from a 9 V / 2 A adapter (about
 
 ## USB gadget coordination
 
-The USB serial/ECM gadget shares the D+/D- data path with the charger
-controller. When the gadget pull-up remains asserted during cable attach, it
+The USB gadget shares the D+/D- data path with the charger controller.
+The default composite profile is MTP + NCM + ACM and is managed by
+`/usr/local/bin/xun-usb-mode`; the DPDM watcher releases its UDC binding
+rather than assuming the bring-up ECM-only gadget. When the gadget pull-up remains asserted during cable attach, it
 can interfere with BC1.2 / Quick Charge detection and leave the charger at
 its conservative 500 mA unknown-source limit.
 
@@ -93,8 +95,11 @@ The DTS no longer enables immediate hardware auto-DPDM. The patched charger driv
 it temporarily clears the configfs gadget's `UDC` binding (releasing the
 pull-up), holds it disconnected for 2 seconds so the BQ2589X detection pass
 and retry can finish, then restores the same UDC. It does not unbind or reset
-the DWC3 controller. The existing `80-usb-reconnect.start` watchdog observes
-`/run/xun-usb-dpdm.lock` and will not race the charger-detection window.
+the DWC3 controller. The window holds `/run/xun-mtp/udc.lock` (the same lock
+`xun-usb-mode` uses for gadget teardown and rebinds) and is skipped while a
+suspend is in progress. `80-usb-reconnect.start` observes
+`/run/xun-usb-dpdm.lock`, the suspend marker and the OTG host role, so it does
+not race the charger-detection window or a host-mode session.
 
 A charger already present during boot is not needlessly disconnected: the
 initramfs leaves the gadget unbound while the charger driver performs its
@@ -141,6 +146,37 @@ bq25890-charger 2-006a: VBUS type 3: input current limit 2000000 uA
 the source did not present a BC1.2/QC signature at all. That is what happens
 with a PD-only USB-C charger (for example the Xiaomi 100 W PD/PPS charger).
 
+## USB OTG host mode
+
+The Type-C port is a dual-role port. `build/patches/wusb3801-typec-role-switch.patch`
+makes the WUSB3801 driver drive the DWC3 role switch from the detected
+partner: an attached device (partner SINK) sets `USB_ROLE_HOST`, an attached
+host (partner SRC) sets `USB_ROLE_DEVICE`, and removal clears the role.
+On the host side the WUSB3801 enables its `vbus-supply`
+(`usb_otg_vbus`, PM6125 GPIO 1 / `usb_eldo9`), which asks the SC89890H part of
+the charger to turn on the 5 V boost and then disables it on disconnect. When
+the last host-mode partner is removed the role returns to device and DWC3
+recreates the UDC, so the peripheral gadget re-enumerates.
+
+The SC89890H uses a different boost encoding from the TI BQ25890:
+`REG0A[7:4]` selects `(VBUS - 3.9 V) / 100 mV` and `REG0A[2:0]` selects the
+current-limit index. `build/patches/bq2589x-sc89890h-otg.patch` programs
+`0x0b` (5 V) and `0x02` (1.2 A) before enabling `REG03[5]` (`OTG_CFG`).
+Charging and boost are mutually exclusive: the patch reads `REG03[4]`
+(`CHG_CFG`) before boost, disables charging only if it was enabled, and
+re-enables it when boost is turned off or if boost setup fails. The driver's
+`ti,boost-voltage` / `ti,boost-max-current` properties stay in the DTS as the
+description of the intended rail, while the SC89890H path uses the encoding
+above.
+
+While a host-mode partner is connected DWC3 runs without a gadget UDC, so
+`xun-usb-mode` defers the UDC bind. Its watcher binds the UDC again once the
+controller returns to peripheral mode. Because some directly connected HID
+devices (keyboards, mice) do not survive deep suspend on this xHCI
+controller, the suspend hook records whether a direct HID interface is
+present and, on resume, unbinds and rebinds the `xhci-hcd` platform device
+before rebuilding the gadget.
+
 ## USB-C PD-only supplies (15 W)
 
 The tablet cannot negotiate PD: the stock device tree's SC2150 PD controller
@@ -170,7 +206,8 @@ and publishes the CC current as the `wusb3801` power supply.
 
 - No USB Power Delivery / PPS negotiation: the 18 W mode uses the BQ2589X's
   Quick Charge handshake, not the Type-C CC lines.
-- The OTG boost regulator is registered by the driver but has not been used.
+- USB OTG host mode is limited to USB 2.0 High-Speed on this port; USB3 and
+  DisplayPort alternate mode are not configured.
 - Charging while the tablet is powered off is still the bootloader's
   configuration: Linux only runs when the tablet is on.
 - The charger's JEITA temperature windows are left at the chip defaults; the

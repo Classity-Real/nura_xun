@@ -82,3 +82,8 @@ iio-sensor-proxy
 iio-sensor-proxy-openrc
 android-tools-lpunpack
 sudo
+# MTP responder and the sandbox/helpers xun-usb-mode uses
+umtprd
+setpriv
+util-linux-misc
+flock

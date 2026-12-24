@@ -11,17 +11,31 @@ The bring-up initramfs creates the configfs gadget (`/sbin/init` in
 `build/tapas-bringup/initramfs/init` does the setup) and binds it to the UDC at
 boot, before the rootfs is mounted:
 
-- `ecm.usb0`: an Ethernet link to the host; the tablet takes
-  `172.16.42.1/24` on `usb0` and runs `dnsmasq` (`build/device/etc/dnsmasq.conf`)
-  which hands the host `172.16.42.2`.
+- `ffs.mtp` + `umtprd`: MTP storage exposed to the host while an active uid
+  1000 session is unlocked.
+- `ncm.usb0` (or `ecm.usb0`): an Ethernet link to the host; the tablet takes
+  `172.16.42.1/24` on `usb0` and runs `dnsmasq`
+  (`build/device/etc/dnsmasq.conf`) which hands the host `172.16.42.2`.
+  The default profile uses NCM; if MTP fails to start, `xun-usb-mode` falls
+  back to ECM + ACM.
 - `acm.usb0`: a serial port, `ttyGS0` on the tablet and `/dev/ttyACM0` on the
   host, with a getty at 115200.
 
-The gadget is already bound after the boot, so **plugging the cable into a
-running tablet needs nothing enabled on it**. Nothing has to be plugged in at
-boot either; unplugging and replugging the cable makes the host see a
-disconnect and a new device a few seconds later. The UDC state tells whether
-the tablet side is attached:
+The gadget is rebuilt by `/usr/local/bin/xun-usb-mode default` from
+`build/rootfs-init.sh`, so **plugging the cable into a running tablet needs
+nothing enabled on it**. Nothing has to be plugged in at boot either;
+unplugging and replugging the cable makes the host see a disconnect and a new
+device a few seconds later. `xun-usb-mode` logs to `/var/log/xun-usb-mode.log`
+and keeps a watcher that manages storage locking and deferred UDC binds. The
+active profile is in `/run/xun-mtp/profile` (`mtp` or `ecm`); `xun-usb-mode
+reconnect`, `suspend`, `resume`, `lock` and `unlock` drive the same state
+machine. MTP storage under `/home/xun` and the SD card is only bind-mounted
+into the responder's chroot while the desktop session is unlocked.
+
+When a device is plugged into the tablet (OTG host mode) the WUSB3801 switches
+DWC3 to host, so there is no UDC while that partner is attached; the profile is
+rebuilt and the UDC rebound automatically when the partner is removed. The
+UDC state tells whether the tablet side is attached:
 
 ```sh
 cat /sys/class/udc/*/state     # "configured" once the host has enumerated it

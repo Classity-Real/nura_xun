@@ -19,13 +19,19 @@ ADSP sensor core and the cameras are the main pieces still missing.
 - Touch: FocalTech FT8203 over GENI SPI, multi-touch.
 - GPU: Adreno 610 with freedreno, KDE Plasma/KWin on Wayland.
 - Wi-Fi: WCN3990 with the modem DSP serving the firmware, NetworkManager.
-- Storage and I/O: eMMC rootfs, SD card, USB (gadget and host).
+- Storage and I/O: eMMC rootfs, SD card, USB (gadget and host). The default
+  USB profile exposes MTP + NCM + ACM with session-locked MTP storage, and OTG
+  host mode powers external devices through the SC89890H boost with automatic
+  role switching.
 - Desk: SDDM autologin into KDE Plasma (Wayland), passwordless local lock-screen
   unlock through a dedicated PAM group, and a touchscreen keyboard for SDDM
   and Plasma.
 - Apps: Dolphin, Kate, Konsole and Firefox.
 - Power: the power key opens the shutdown dialog, and a shutdown powers the
   PMIC down instead of resetting the SoC. Deep suspend works with the power
+  key as the wake source; the USB gadget is restored on resume, including a
+  workaround that rebinds xHCI when a HID device was attached directly over
+  OTG.
   key as the wake source; the USB gadget is restored on resume.
 - Audio: WCD937x behind the AudioReach ADSP, four FS1815 speaker amplifiers,
   UCM routing, PulseAudio playback and internal microphone capture.
