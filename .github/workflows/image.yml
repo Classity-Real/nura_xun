@@ -186,7 +186,7 @@ jobs:
             [ "$TARGET" = boot ] || echo "xun-install.img.sparse.xz is included; extract with 7-Zip."
             echo
             [ "$TARGET" = userdata ] || echo "fastboot flash boot_b boot-xun.img"
-            [ "$TARGET" = boot ] || echo "fastboot flash userdata xun-install.img.sparse"
+            [ "$TARGET" = boot ] || echo "fastboot flash Linux xun-install.img.sparse"
             echo "fastboot --set-active=b"
             echo "fastboot reboot"
             echo
