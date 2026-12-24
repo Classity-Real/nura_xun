@@ -346,10 +346,26 @@ if [ -n "$root" ]; then
 			umount /newroot
 		fi
 		if [ "$repaired" -eq 0 ]; then
-			log "Linux filesystem first-boot repair starts in 5 seconds"
+			log "Linux filesystem first-boot check starts in 5 seconds"
 			sleep 5
-			/sbin/e2fsck -f -y "$root"
+			# Check first, without touching anything (-fn): a freshly
+			# flashed image built with the lazy_itable_init/metadata_csum
+			# mke2fs fix should already be clean, and an e2fsck -f -y
+			# pass changes things even on a healthy filesystem (rebuilds
+			# tables, relocates inodes it considers suspicious) -- real
+			# work on a filesystem that didn't need it, with a bundled
+			# e2fsck binary nobody has verified bit-for-bit against a
+			# real device. Only escalate to an actual -f -y repair when
+			# the dry run itself finds something wrong.
+			/sbin/e2fsck -fn "$root"
 			fsck_rc=$?
+			if [ "$fsck_rc" -eq 0 ]; then
+				log "filesystem already clean, no repair needed"
+			else
+				log "e2fsck -fn found issues (exit $fsck_rc), repairing"
+				/sbin/e2fsck -f -y "$root"
+				fsck_rc=$?
+			fi
 			case "$fsck_rc" in
 				0|1|2|3) ;;
 				*)
