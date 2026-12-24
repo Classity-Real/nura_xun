@@ -25,7 +25,7 @@ on:
         description: "Desktop environment for the userdata image"
         required: true
         type: choice
-        default: GNOME (Debloated)
+        default: XFCE
         options:
           - GNOME
           - GNOME (Debloated)
@@ -65,7 +65,7 @@ jobs:
       KERNEL_URL: https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-7.2.1.tar.xz
       ALPINE_URL: https://dl-cdn.alpinelinux.org/alpine/v3.24
       MIRROR: https://dl-cdn.alpinelinux.org/alpine/v3.24
-      DESKTOP: ${{ inputs.desktop || 'GNOME (Debloated)' }}
+      DESKTOP: ${{ inputs.desktop || 'XFCE' }}
 
     steps:
       - name: Checkout repository
@@ -173,7 +173,7 @@ jobs:
       - name: Build Alpine 3.24 userdata image
         if: (inputs.target || (github.event_name == 'push' && contains(github.event.head_commit.message, '[deploy-xun-charging]') && 'both') || 'userdata') != 'boot'
         env:
-          DESKTOP: ${{ inputs.desktop || 'GNOME (Debloated)' }}
+          DESKTOP: ${{ inputs.desktop || 'XFCE' }}
           SKIP_E2FSCK: ${{ inputs.skip_e2fsck == true && '1' || '0' }}
         run: |
           set -euo pipefail
@@ -186,7 +186,7 @@ jobs:
           TARGET="${{ inputs.target || 'userdata' }}"
           {
             echo "Redmi Pad SE (xun) — Linux install image (target: $TARGET)"
-            echo "Desktop: ${{ inputs.desktop || 'GNOME (Debloated)' }}"
+            echo "Desktop: ${{ inputs.desktop || 'XFCE' }}"
             echo
             [ "$TARGET" = userdata ] || echo "touch driver: ${{ inputs.touch_driver }}"
             [ "$TARGET" = userdata ] || echo "boot-xun.img is included."

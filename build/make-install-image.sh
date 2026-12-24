@@ -33,7 +33,7 @@ IMG_REL=${IMG#"$BASE"/}
 docker run --rm --platform linux/arm64 \
 	-v "$BASE:/build" -w /build \
 	-e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
-	-e DESKTOP="${DESKTOP:-GNOME (Debloated)}" \
+	-e DESKTOP="${DESKTOP:-XFCE}" \
 	-e SKIP_E2FSCK="${SKIP_E2FSCK:-0}" \
 	-e IMG="/build/$IMG_REL" -e SIZE="$SIZE" \
 	${MIRROR:+-e MIRROR="$MIRROR"} \

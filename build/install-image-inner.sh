@@ -24,7 +24,7 @@ tar -xzf "$BASE/rootfs-work/mini.tar.gz" -C "$ROOT"
 # the target (aarch64 binaries through binfmt), so triggers compile schemas,
 # icon caches and font caches for us.
 printf '%s\n' "$MIRROR/main" "$MIRROR/community" >"$ROOT/etc/apk/repositories"
-DESKTOP="${DESKTOP:-GNOME (Debloated)}"
+DESKTOP="${DESKTOP:-XFCE}"
 case "$DESKTOP" in
 	GNOME) DESKTOP_FILE="$BASE/desktop-gnome.txt" ;;
 	"GNOME (Debloated)") DESKTOP_FILE="$BASE/desktop-gnome-debloated.txt" ;;
