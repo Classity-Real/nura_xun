@@ -1,4 +1,5 @@
 # Horizontal calibration for the FT8203 on the xun panel.
+# Keep this rule in the Linux rootfs image; older backups may predate it.
 #
 # After the kernel maps the controller grid onto the 1200x1920 portrait
 # panel and flips both axes, a live unit still reported the physical left
