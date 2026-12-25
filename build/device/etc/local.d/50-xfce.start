@@ -1,6 +1,14 @@
 #!/bin/sh
 # Start system services for the passwordless tty1 Xfce Wayland session.
 # tty1 autologin launches startxfce4 --wayland from xun's login profile.
+#
+# tty1's busybox login never runs PAM/elogind, so elogind has no session to
+# hand libseat and Labwc's logind seat backend fails ("Could not get primary
+# session for user", "No backend was able to open a seat"). seatd doesn't
+# need a PAM-registered session, just its own daemon plus the user in the
+# "seat" group (install-image-inner.sh adds xun to it); start it before
+# anything that opens a seat.
+rc-service seatd start
 rc-service dbus start
 rc-service elogind start
 rc-service polkit start

@@ -15,6 +15,7 @@ blueman
 upower
 onboard
 labwc
+seatd
 wlr-randr
 mesa-dri-gallium
 xfce-polkit

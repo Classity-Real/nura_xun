@@ -182,7 +182,7 @@ if ! grep -q '^xun:' "$ROOT/etc/passwd"; then
 	echo 'xun:!::' >>"$ROOT/etc/gshadow"
 	mkdir -p "$ROOT/home/xun"
 fi
-for g in wheel audio video input netdev plugdev; do
+for g in wheel audio video input netdev plugdev seat; do
 	grep -q "^$g:" "$ROOT/etc/group" || continue
 	awk -F: -v g="$g" -v OFS=: '
 		$1 == g {
