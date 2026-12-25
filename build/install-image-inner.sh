@@ -34,7 +34,7 @@ case "$DESKTOP" in
 esac
 case "$DESKTOP" in
 	"KDE Plasma Desktop") SESSION=plasma ;;
-	XFCE) SESSION=xfce ;;
+	XFCE) SESSION=xfce-wayland ;;
 	*) SESSION=gnome ;;
 esac
 
@@ -92,7 +92,8 @@ esac
 chmod 755 "$ROOT"/etc/local.d/*.start "$ROOT"/usr/local/bin/time-sync \
 	"$ROOT"/usr/local/bin/xun-plasmashell-recovery "$ROOT"/usr/local/bin/xun-start-plasma \
 	"$ROOT"/usr/local/bin/xun-start-gnome "$ROOT"/usr/bin/xun-sensors \
-	"$ROOT"/usr/local/bin/xun-usb-mode 2>/dev/null || true
+	"$ROOT"/usr/local/bin/xun-usb-mode "$ROOT"/usr/local/bin/xun-touch-rotation \
+	"$ROOT"/home/xun/.config/xfce4/labwc/autostart 2>/dev/null || true
 
 mkdir -p "$ROOT/usr/share/alsa/ucm2"
 cp -a "$BASE/ucm2/." "$ROOT/usr/share/alsa/ucm2/" 2>/dev/null || true
@@ -218,15 +219,9 @@ case "$SESSION" in
 		GDM_GID=$(awk -F: '$1 == "gdm" { print $4 }' "$ROOT/etc/passwd")
 		install -d -m 755 -o "${GDM_UID:-32}" -g "${GDM_GID:-32}" "$ROOT/var/lib/gdm"
 		;;
-	xfce)
-		LIGHTDM_UID=$(awk -F: '$1 == "lightdm" { print $3 }' "$ROOT/etc/passwd")
-		LIGHTDM_GID=$(awk -F: '$1 == "lightdm" { print $4 }' "$ROOT/etc/passwd")
-		if [ -n "$LIGHTDM_UID" ]; then
-			install -d -m 755 -o "$LIGHTDM_UID" -g "${LIGHTDM_GID:-$LIGHTDM_UID}" "$ROOT/var/lib/lightdm"
-		else
-			install -d -m 755 "$ROOT/var/lib/lightdm"
-		fi
-		;;
+	xfce-wayland)
+			# Wayland starts from xun's tty1 autologin; no display-manager state.
+			;;
 	*)
 		install -d -m 755 "$ROOT/var/lib/sddm"
 		;;
