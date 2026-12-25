@@ -1,0 +1,58 @@
+#!/bin/sh
+# Keep FT8203 coordinates aligned with the XRandR display rotation.
+# The udev rule supplies the known-good portrait baseline. These matrices
+# compose that baseline with the selected XRandR rotation.
+set -eu
+
+TOUCH_NAME="FocalTech FT8203 Touchscreen"
+LAST_ROTATION=""
+
+get_rotation() {
+    xrandr --current --verbose 2>/dev/null | awk '
+        /^DSI-1 connected/ { in_dsi=1; next }
+        /^[^[:space:]]/ { if (in_dsi) exit; in_dsi=0 }
+        in_dsi && /Rotation:/ { print $2; exit }
+    '
+}
+
+apply_matrix() {
+    rotation="$1"
+    case "$rotation" in
+        normal)
+            # Portrait: X unchanged, Y inverted.
+            matrix="1 0 0 0 -1 1"
+            ;;
+        right)
+            # Normal landscape (USB-C on the right): rotate touch clockwise.
+            matrix="0 1 0 1 0 0"
+            ;;
+        left)
+            # Flipped landscape (USB-C on the left).
+            matrix="0 -1 1 -1 0 1"
+            ;;
+        inverted)
+            # Upside-down portrait.
+            matrix="-1 0 1 0 1 0"
+            ;;
+        *)
+            return 1
+            ;;
+    esac
+
+    device="$(xinput list --name-only 2>/dev/null | grep -i 'FT8203' | head -n 1 || true)"
+    [ -n "$device" ] || return 1
+    # The property is provided by xf86-input-libinput.
+    # shellcheck disable=SC2086
+    xinput set-prop "$device" "libinput Calibration Matrix" $matrix >/dev/null 2>&1
+}
+
+# Xfce autostart can run before the display and touchscreen are ready.
+while :; do
+    rotation="$(get_rotation || true)"
+    if [ -n "$rotation" ] && [ "$rotation" != "$LAST_ROTATION" ]; then
+        if apply_matrix "$rotation"; then
+            LAST_ROTATION="$rotation"
+        fi
+    fi
+    sleep 1
+done
