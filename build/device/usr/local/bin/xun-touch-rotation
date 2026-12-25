@@ -45,8 +45,8 @@ apply_matrix() {
 <?xml version="1.0"?>
 <labwc_config>
   <libinput>
-    <device>
-      <name>FocalTech FT8203 Touchscreen</name>
+    <touch deviceName="FocalTech FT8203 Touchscreen" mapToOutput="DSI-1" />
+    <device category="FocalTech FT8203 Touchscreen">
       <calibrationMatrix>$matrix</calibrationMatrix>
     </device>
   </libinput>
