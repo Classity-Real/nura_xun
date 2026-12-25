@@ -1,0 +1,3 @@
+#!/bin/sh
+# Apply FT8203 libinput calibration after Labwc starts.
+sh /usr/local/bin/xun-touch-rotation &
