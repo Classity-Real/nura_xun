@@ -213,17 +213,17 @@ chroot "$ROOT" /bin/sh -c '
 '
 
 # PAM services: membership in nopasswdlogin skips only the auth prompt;
-# account/session policy still comes from Alpine's system-login stack.
+# account/session policy still comes from Alpine's base-* stack.
 for service in sddm kde; do
 	pamfile="$ROOT/etc/pam.d/$service"
 	mkdir -p "$(dirname "$pamfile")"
 	if [ ! -f "$pamfile" ]; then
 		cat >"$pamfile" <<'PAM'
 #%PAM-1.0
-auth include system-login
-account include system-login
-password include system-login
-session include system-login
+auth include base-auth
+account include base-account
+password include base-password
+session include base-session
 PAM
 	fi
 	if ! grep -q 'nopasswdlogin' "$pamfile"; then

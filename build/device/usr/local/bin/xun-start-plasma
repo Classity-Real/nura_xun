@@ -9,10 +9,12 @@ export DESKTOP_SESSION=plasma
 export QT_QPA_PLATFORM=wayland
 unset DISPLAY
 
-# elogind/PAM supplies XDG_RUNTIME_DIR for the agetty login session.
-if [ -z "${XDG_RUNTIME_DIR:-}" ]; then
-	echo "elogind did not create XDG_RUNTIME_DIR; refusing to start Plasma." >&2
-	exec /bin/bash -l
+# pam_elogind supplies XDG_RUNTIME_DIR when /bin/login registers the session.
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+if [ ! -d "$XDG_RUNTIME_DIR" ]; then
+	echo "Missing XDG_RUNTIME_DIR ($XDG_RUNTIME_DIR); refusing to start Plasma." >&2
+	# Do not use a login shell here: .bash_profile would re-enter this script.
+	exec /bin/bash
 fi
 
 exec /usr/lib/libexec/plasma-dbus-run-session-if-needed /usr/bin/startplasma-wayland

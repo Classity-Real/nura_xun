@@ -1,15 +1,12 @@
 #!/bin/sh
 # Start the system services required by a direct, passwordless Plasma session.
 # tty1 autologs xun in through agetty; /home/xun/.bash_profile launches Plasma.
-# SDDM is deliberately not started: it was failing to acquire control of tty7.
+# The KDE image installs shadow-login so /bin/login runs the PAM stack,
+# including pam_elogind, which registers the session KWin needs and creates
+# XDG_RUNTIME_DIR; SDDM is deliberately not started (it could not acquire tty7).
 rc-service dbus start
 rc-service elogind start
 rc-service polkit start
-# Direct tty1 autologin bypasses PAM/elogind session setup. Create the
-# per-user runtime directory before startplasma-wayland checks it.
-mkdir -p /run/user/1000
-chown 1000:1000 /run/user/1000
-chmod 700 /run/user/1000
 mkdir -p /run/systemd/seats
 rc-service chronyd start 2>/dev/null || true
 rc-service bluetooth start 2>/dev/null || true

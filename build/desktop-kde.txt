@@ -1,4 +1,6 @@
 # Existing lean KDE Plasma Wayland desktop.
+# PAM-capable login so agetty autologin registers an elogind session for KWin.
+shadow-login
 plasma-desktop
 plasma-workspace
 systemsettings
