@@ -137,19 +137,31 @@ Once the mapping is right, bake it in: keep `touchscreen-inverted-x` /
 `FT8203_RAW_WIDTH` / `FT8203_RAW_HEIGHT` in
 `build/kernel-touch/ft8203-spi.c` if the grid is not 1536x2400.
 
-### Horizontal edge offset
+### Wayland compositor rotation
 
-Even with the right grid and flips the digitizer does not cover 0..1199 on
-X: on a live unit the physical left edge reported X ~= 30 while the right
-edge was 1199, equivalent to a raw width of ~1497 rather than 1536. A plain
-scale cannot align both ends, so
-`build/device/etc/udev/rules.d/99-xun-touch.rules` applies an affine
-`LIBINPUT_CALIBRATION_MATRIX` (`1.0257 0 -0.0257 0 1 0`) to the
-`Focaltech FT8203 Touchscreen` input device, mapping 30..1199 onto
-0..1199. This is valid on Wayland (the GNOME image here); an X11 session
-applies an additional 180 degree flip and needs `-1.0257 0 1.0257 0 -1 1`
-instead. If a different panel variant reports another range `[L, R]`,
-compute `a = 1199 / (R - L)` and `c = -a * L / 1199` for its rule.
+The kernel report already includes the panel's portrait mapping
+(`touchscreen-inverted-x` / `touchscreen-inverted-y` in the `touchscreen@0`
+node), so the portrait baseline is identity and no global
+`LIBINPUT_CALIBRATION_MATRIX` udev rule is installed. A hardware-wide rule
+would affect every desktop and has previously inverted portrait input.
+
+The XFCE image maps the FT8203 touch device to `DSI-1` in its own
+`~/.config/xfce4/labwc/rc.xml`:
+
+```xml
+<touch>
+  <deviceName>FocalTech FT8203 Touchscreen</deviceName>
+  <mapToOutput>DSI-1</mapToOutput>
+</touch>
+```
+
+wlroots applies the mapped output's transform to absolute touch coordinates,
+so portrait, right/left landscape (90/270) and inverted portrait (180) follow
+the output transform without a separate calibration matrix. The setting is
+generated only for the XFCE rootfs; KDE and GNOME do not inherit it. If a
+different panel variant reports another raw range `[L, R]`, fix the scale in
+the driver/DT calibration or add a per-session setting rather than a global
+udev rule.
 
 Official source: `MiCode/vendor_qcom_proprietary_display-devicetree` branch
 `xun-t-oss` has `dsi_panel_m84_35_03_0b_fhdp_video.dtsi`,

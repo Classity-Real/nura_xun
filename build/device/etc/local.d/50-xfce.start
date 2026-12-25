@@ -1,6 +1,6 @@
 #!/bin/sh
 # Start system services for the passwordless tty1 Xfce Wayland session.
-# tty1 autologin launches startxfce4 --wayland labwc from xun's login profile.
+# tty1 autologin launches startxfce4 --wayland from xun's login profile.
 rc-service dbus start
 rc-service elogind start
 rc-service polkit start

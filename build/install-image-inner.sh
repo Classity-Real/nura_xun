@@ -77,34 +77,53 @@ cp -a "$BASE/device/." "$ROOT/"
 mkdir -p "$ROOT/etc/xun"
 printf '%s\n' "$DESKTOP" >"$ROOT/etc/xun/desktop"
 
-# FT8203 calibration is a desktop-session setting, not a hardware-wide rule.
-# The legacy udev matrix affected every compositor, so remove it from every
-# generated rootfs. XFCE applies its matrix through the Labwc-only mapper.
-rm -f "$ROOT/etc/udev/rules.d/99-xun-touch.rules"
-
 case "$DESKTOP" in
 	"KDE Plasma Desktop")
 		rm -f "$ROOT/etc/local.d/50-gnome.start" "$ROOT/etc/local.d/50-xfce.start"
-		rm -rf "$ROOT/home/xun/.config/xfce4/labwc" "$ROOT/usr/local/bin/xun-touch-rotation"
 		;;
 	XFCE)
 		rm -f "$ROOT/etc/local.d/50-gnome.start" "$ROOT/etc/local.d/50-plasma.start"
 		rm -f "$ROOT/home/xun/.config/autostart/plasmashell.desktop"
-		# Keep the correction XFCE-only: mirror X in portrait, with separate
-		# right (normal) and left (flipped) landscape mappings.
-		sed -i -e 's/# Portrait baseline: X unchanged, Y inverted./# Portrait baseline: mirror X only./' -e 's/matrix="1 0 0 0 -1 1"/matrix="__XUN_X_ONLY__"/' -e 's/matrix="-1 0 1 0 1 0"/matrix="1 0 0 0 -1 1"/' -e 's/matrix="__XUN_X_ONLY__"/matrix="-1 0 1 0 1 0"/' "$ROOT/usr/local/bin/xun-touch-rotation"
+		# Map the FT8203 touchscreen to DSI-1 inside Labwc only. wlroots
+		# rotates absolute touch coordinates with the mapped output's
+		# transform, covering normal/90/180/270 without a calibration
+		# matrix; the kernel DT already provides the portrait baseline.
+		# Derive the file from Xfce's packaged rc.xml so its keybinds and
+		# other defaults are preserved.
+		XFCE_RC="$ROOT/home/xun/.config/xfce4/labwc/rc.xml"
+		mkdir -p "$(dirname "$XFCE_RC")"
+		if [ -f "$ROOT/usr/share/xfce4/labwc/labwc-rc.xml" ]; then
+			awk '
+				/<\/labwc_config>/ && !inserted {
+					print "  <touch>"
+					print "    <deviceName>FocalTech FT8203 Touchscreen</deviceName>"
+					print "    <mapToOutput>DSI-1</mapToOutput>"
+					print "  </touch>"
+					inserted = 1
+				}
+				{ print }
+			' "$ROOT/usr/share/xfce4/labwc/labwc-rc.xml" >"$XFCE_RC"
+		else
+			cat >"$XFCE_RC" <<'RC'
+<?xml version="1.0"?>
+<labwc_config>
+  <touch>
+    <deviceName>FocalTech FT8203 Touchscreen</deviceName>
+    <mapToOutput>DSI-1</mapToOutput>
+  </touch>
+</labwc_config>
+RC
+		fi
 		;;
 	*)
 		rm -f "$ROOT/etc/local.d/50-plasma.start" "$ROOT/etc/local.d/50-xfce.start"
 		rm -f "$ROOT/home/xun/.config/autostart/plasmashell.desktop"
-		rm -rf "$ROOT/home/xun/.config/xfce4/labwc" "$ROOT/usr/local/bin/xun-touch-rotation"
 		;;
 esac
 chmod 755 "$ROOT"/etc/local.d/*.start "$ROOT"/usr/local/bin/time-sync \
 	"$ROOT"/usr/local/bin/xun-plasmashell-recovery "$ROOT"/usr/local/bin/xun-start-plasma \
 	"$ROOT"/usr/local/bin/xun-start-gnome "$ROOT"/usr/bin/xun-sensors \
-	"$ROOT"/usr/local/bin/xun-usb-mode "$ROOT"/usr/local/bin/xun-touch-rotation \
-	"$ROOT"/home/xun/.config/xfce4/labwc/autostart 2>/dev/null || true
+	"$ROOT"/usr/local/bin/xun-usb-mode 2>/dev/null || true
 
 mkdir -p "$ROOT/usr/share/alsa/ucm2"
 cp -a "$BASE/ucm2/." "$ROOT/usr/share/alsa/ucm2/" 2>/dev/null || true
