@@ -5,5 +5,10 @@ rc-service dbus start
 rc-service elogind start
 rc-service polkit start
 mkdir -p /run/systemd/seats
+# tty1 uses busybox login, which does not run PAM/elogind, so create xun's
+# runtime directory before startxfce4 and its Wayland clients need it.
+mkdir -p /run/user/1000
+chown 1000:1000 /run/user/1000
+chmod 700 /run/user/1000
 rc-service chronyd start 2>/dev/null || true
 rc-service bluetooth start 2>/dev/null || true
