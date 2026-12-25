@@ -1,8 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=Xun Touch Rotation
-Comment=Keep FT8203 touch coordinates aligned with display rotation
-Exec=sh /usr/local/bin/xun-touch-rotation
-OnlyShowIn=XFCE;
-NoDisplay=true
-X-GNOME-Autostart-enabled=true
