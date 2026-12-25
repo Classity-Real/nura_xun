@@ -103,7 +103,7 @@ cp -a "$BASE/firmware/." "$ROOT/lib/firmware/"
 
 chown -R root:root "$ROOT/etc/local.d" "$ROOT/etc/dconf" \
 	"$ROOT/etc/gdm" "$ROOT/etc/sddm.conf.d" "$ROOT/etc/NetworkManager" "$ROOT/etc/bluetooth" \
-	"$ROOT/etc/xdg" "$ROOT/etc/dnsmasq-xun.conf" "$ROOT/etc/lightdm" \
+	"$ROOT/etc/xdg" "$ROOT/etc/dnsmasq-xun.conf" \
 	"$ROOT/usr/local" "$ROOT/usr/libexec/elogind" \
 	"$ROOT/usr/share/alsa/ucm2" "$ROOT/lib/firmware" \
 	"$ROOT/usr/bin/xun-sensors" "$ROOT/etc/xun" "$ROOT/etc/conf.d" \
@@ -212,7 +212,7 @@ chmod 644 "$ROOT/home/xun/.bash_profile"
 chmod 700 "$ROOT/root"
 chmod 640 "$ROOT/etc/shadow" "$ROOT/etc/gshadow"
 
-# Display-manager state. GDM and LightDM perform passwordless autologin.
+# Display-manager state for GNOME; XFCE starts from tty1 autologin.
 case "$SESSION" in
 	gnome)
 		GDM_UID=$(awk -F: '$1 == "gdm" { print $3 }' "$ROOT/etc/passwd")
