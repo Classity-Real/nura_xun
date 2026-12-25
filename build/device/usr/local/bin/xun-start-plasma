@@ -7,6 +7,9 @@ export XDG_SESSION_TYPE=wayland
 export XDG_CURRENT_DESKTOP=KDE
 export DESKTOP_SESSION=plasma
 export QT_QPA_PLATFORM=wayland
+# Use Qt Quick's simple animation driver to avoid timer-driven animation
+# jitter in KWin/Plasma Quick effects on this low-power mobile platform.
+export QSG_USE_SIMPLE_ANIMATION_DRIVER=1
 unset DISPLAY
 
 # pam_elogind supplies XDG_RUNTIME_DIR when /bin/login registers the session.

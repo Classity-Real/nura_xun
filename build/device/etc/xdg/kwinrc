@@ -1,2 +1,13 @@
+# KWin defaults tuned for the Redmi Pad SE (Adreno 610).
+# Keep the Wayland compositor enabled; disable expensive optional effects.
 [Wayland]
 InputMethod=/usr/share/applications/org.kde.plasma.keyboard.desktop
+
+[Plugins]
+blurEnabled=false
+contrastEnabled=false
+kwin4_effect_translucencyEnabled=false
+kwin4_effect_wobblywindowsEnabled=false
+kwin4_effect_magiclampEnabled=false
+kwin4_effect_slideEnabled=false
+kwin4_effect_fadeEnabled=false
