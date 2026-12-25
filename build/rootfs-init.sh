@@ -15,6 +15,11 @@ mountpoint -q /dev || mount -t devtmpfs devtmpfs /dev
 mkdir -p /sys/kernel/config /dev/pts /var/log /var/lib/misc /run
 mountpoint -q /sys/kernel/config || mount -t configfs configfs /sys/kernel/config
 mountpoint -q /dev/pts || mount -t devpts devpts /dev/pts
+# wlroots/Labwc stores the compositor keymap in a POSIX shared-memory file.
+# devtmpfs does not mount /dev/shm; without this tmpfs, keyboard setup fails
+# with "Failed to allocate shm file for keymap" and Wayland startup is degraded.
+mkdir -p /dev/shm
+mountpoint -q /dev/shm || mount -t tmpfs -o mode=1777,nosuid,nodev tmpfs /dev/shm
 # elogind, GDM and dbus want a writable /run
 mountpoint -q /run || mount -t tmpfs -o mode=0755,nosuid,nodev tmpfs /run
 mkdir -p /run/systemd/seats /run/user
