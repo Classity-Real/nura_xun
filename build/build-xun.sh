@@ -404,83 +404,28 @@ text = text.replace(
     'log "no usable root partition with GPT PARTLABEL=Linux or SD root image"'
 )
 
-# Run a one-time offline repair only on the GPT partition named Linux. The
-# marker is stored inside that filesystem; a read-only no-journal mount checks
-# it without replaying a possibly dirty journal.
-repair = r"""
-# xun: one-time automatic ext4 repair
-if [ -n "$root" ]; then
-	root_name=${root##*/}
-	root_part=$(sed -n 's/^PARTNAME=//p' "/sys/class/block/$root_name/uevent" 2>/dev/null)
-	if [ "$root_part" = Linux ]; then
-		repair_marker=/newroot/.xun-initfs-repair-complete
-		repaired=0
-		if mount -t ext4 -o ro,noload "$root" /newroot 2>/dev/null; then
-			[ -e "$repair_marker" ] && repaired=1
-			umount /newroot
-		fi
-		if [ "$repaired" -eq 0 ]; then
-			log "Linux filesystem first-boot check starts in 5 seconds"
-			sleep 5
-			# Check first, without touching anything (-fn): a freshly
-			# flashed image built with the lazy_itable_init/metadata_csum
-			# mke2fs fix should already be clean, and an e2fsck -f -y
-			# pass changes things even on a healthy filesystem (rebuilds
-			# tables, relocates inodes it considers suspicious) -- real
-			# work on a filesystem that didn't need it, with a bundled
-			# e2fsck binary nobody has verified bit-for-bit against a
-			# real device. Only escalate to an actual -f -y repair when
-			# the dry run itself finds something wrong.
-			/sbin/e2fsck -fn "$root"
-			fsck_rc=$?
-			if [ "$fsck_rc" -eq 0 ]; then
-				log "filesystem already clean, no repair needed"
-			else
-				log "e2fsck -fn found issues (exit $fsck_rc), repairing"
-				/sbin/e2fsck -f -y "$root"
-				fsck_rc=$?
-			fi
-			case "$fsck_rc" in
-				0|1|2|3) ;;
-				*)
-					log "e2fsck failed (exit $fsck_rc); staying in recovery shell"
-					root=
-					;;
-			esac
-			if [ -n "$root" ]; then
-				if ! mount -t ext4 -o rw,noatime "$root" /newroot; then
-					log "could not mount repaired Linux filesystem to save marker"
-					root=
-				else
-					touch "$repair_marker"
-					sync
-					umount /newroot
-					log "one-time repair complete; rebooting"
-					sleep 1
-					reboot -f
-					while :; do sleep 3600; done
-				fi
-			fi
-		else
-			log "one-time Linux filesystem repair already completed; skipping"
-		fi
-	fi
-fi
-"""
+# A one-time offline repair using a bundled, cross-fetched e2fsck was tried
+# here (and removed): it corrupted the Linux filesystem on real hardware on
+# every single confirmed-fresh flash (scrambled inode/directory-entry types --
+# /sbin showing up as "not a directory", /etc/os-release as a directory).
+# The most likely cause: the bundled e2fsck's shared-library dependencies
+# (util-linux-libs, for libblkid/libuuid) were dropped from the fetch list in
+# 238a5da, and the one guard meant to catch a missing runtime dependency
+# (aarch64-alpine-linux-musl-lddtree) silently no-ops on a plain GitHub
+# Actions runner that doesn't have that cross tool installed, so the gap was
+# never caught in CI. Repairing a device-side ext4 with a hand-bundled musl
+# cross binary of uncertain dependency closure is not worth the risk the
+# build-time e2fsck check already catches build-level corruption, and
+# build/device/etc/local.d/00-userdata-checkup.start covers the
+# boots-with-errors case using Alpine's own properly-installed e2fsprogs
+# package once the real rootfs is up, not a bundled cross binary.
 needle = 'if [ -n "$root" ] && mount -t ext4 -o rw,noatime "$root" /newroot; then'
 if text.count(needle) != 1:
-    raise SystemExit("could not find exactly one final root-mount point; refusing to omit automatic repair")
-text = text.replace(needle, repair + '\n' + needle, 1)
-if "Linux filesystem first-boot check starts in 5 seconds" not in text:
-    raise SystemExit("automatic repair block was not inserted")
+    raise SystemExit("could not find exactly one final root-mount point")
 open(output, "w", encoding="utf-8").write(text)
 PYINIT
 grep -q 'xun: select root by GPT PARTLABEL=Linux' "$INIT_XUN" || {
 	echo "xun initramfs root selector was not generated" >&2
-	exit 1
-}
-grep -q 'Linux filesystem first-boot check starts in 5 seconds' "$INIT_XUN" || {
-	echo "xun one-time filesystem repair was not generated" >&2
 	exit 1
 }
 if grep -q 'cttyhack' "$INIT_XUN"; then
