@@ -1,24 +1,43 @@
 #!/bin/sh
-# Recover the Plasma desktop shell if the Wayland session starts without it.
-# The xun tablet previously reached a lit black screen with no plasmashell
-# process; running "plasmashell --replace" restored the desktop.
+# Recover Plasma Shell inside the active Wayland session.
+# This helper is started by xun-start-plasma from inside the session D-Bus.
 LOG=/tmp/xun-plasmashell-recovery.log
+kwin_wait=0
+attempt=0
 
-attempt=1
-while [ "$attempt" -le 3 ]; do
-	sleep 6
-	if pgrep -x plasmashell >/dev/null 2>&1; then
-		exit 0
-	fi
+while [ "$kwin_wait" -lt 45 ]; do
+    pgrep -x plasmashell >/dev/null 2>&1 && exit 0
 
-	{
-		echo "[$(date)] plasmashell missing; recovery attempt $attempt"
-		echo "DISPLAY=${DISPLAY:-} WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-} XDG_SESSION_TYPE=${XDG_SESSION_TYPE:-}"
-	} >>"$LOG"
+    kwin_pid=$(pgrep -xo kwin_wayland 2>/dev/null || true)
+    if [ -n "$kwin_pid" ] && [ -r "/proc/$kwin_pid/environ" ]; then
+        kwin_env=$(tr '\000' '\n' <"/proc/$kwin_pid/environ")
+        dbus_addr=${DBUS_SESSION_BUS_ADDRESS:-$(printf '%s\n' "$kwin_env" | sed -n 's/^DBUS_SESSION_BUS_ADDRESS=//p')}
+        wayland_display=${WAYLAND_DISPLAY:-$(printf '%s\n' "$kwin_env" | sed -n 's/^WAYLAND_DISPLAY=//p')}
+        runtime_dir=${XDG_RUNTIME_DIR:-$(printf '%s\n' "$kwin_env" | sed -n 's/^XDG_RUNTIME_DIR=//p')}
 
-	plasmashell --replace >>"$LOG" 2>&1 &
-	sleep 4
-	attempt=$((attempt + 1))
+        kwin_wait=$((kwin_wait + 1))
+        if [ "$kwin_wait" -ge 6 ] && [ "$attempt" -lt 3 ] &&
+           [ -n "$dbus_addr" ] && [ -n "$wayland_display" ] && [ -n "$runtime_dir" ]; then
+            export DBUS_SESSION_BUS_ADDRESS="$dbus_addr"
+            export WAYLAND_DISPLAY="$wayland_display"
+            export XDG_RUNTIME_DIR="$runtime_dir"
+            export XDG_SESSION_TYPE=wayland
+            export XDG_CURRENT_DESKTOP=KDE
+            export QT_QPA_PLATFORM=wayland
+            unset DISPLAY
+
+            attempt=$((attempt + 1))
+            {
+                echo "[$(date)] plasmashell missing; recovery attempt $attempt"
+                echo "KWin PID=$kwin_pid WAYLAND_DISPLAY=$WAYLAND_DISPLAY XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR"
+            } >>"$LOG"
+            /usr/bin/plasmashell --replace >>"$LOG" 2>&1 &
+            sleep 5
+            pgrep -x plasmashell >/dev/null 2>&1 && exit 0
+        fi
+    fi
+    sleep 2
 done
 
+echo "[$(date)] Plasma Shell recovery timed out (attempts=$attempt)." >>"$LOG"
 exit 0
