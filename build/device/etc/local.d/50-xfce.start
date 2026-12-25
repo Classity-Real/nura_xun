@@ -1,10 +1,9 @@
 #!/bin/sh
-# Start the system services required by a direct, passwordless Xfce session.
-# LightDM owns the X server and performs automatic login of xun.
+# Start system services for the passwordless tty1 Xfce Wayland session.
+# tty1 autologin launches startxfce4 --wayland labwc from xun's login profile.
 rc-service dbus start
 rc-service elogind start
 rc-service polkit start
 mkdir -p /run/systemd/seats
-rc-service lightdm start
 rc-service chronyd start 2>/dev/null || true
 rc-service bluetooth start 2>/dev/null || true
