@@ -12,3 +12,13 @@ chown 1000:1000 /run/user/1000
 chmod 700 /run/user/1000
 rc-service chronyd start 2>/dev/null || true
 rc-service bluetooth start 2>/dev/null || true
+
+# Labwc's <touch><mapToOutput> feature rotates touch coordinates to match
+# DSI-1's output transform, which here already carries a 180-degree
+# correction for the panel_orientation=upside_down DRM hint. The kernel DT's
+# touchscreen-inverted-y also corrects for that same physical rotation, so
+# under Labwc the two stack and Y ends up flipped again. GNOME/KDE don't go
+# through this script and keep the DT default. Un-invert Y for XFCE only.
+for d in /sys/bus/spi/devices/*; do
+	[ -w "$d/invert_y" ] && echo 0 >"$d/invert_y"
+done
