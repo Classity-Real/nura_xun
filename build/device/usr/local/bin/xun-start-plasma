@@ -12,9 +12,14 @@ unset DISPLAY
 # pam_elogind supplies XDG_RUNTIME_DIR when /bin/login registers the session.
 export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
 if [ ! -d "$XDG_RUNTIME_DIR" ]; then
-	echo "Missing XDG_RUNTIME_DIR ($XDG_RUNTIME_DIR); refusing to start Plasma." >&2
-	# Do not use a login shell here: .bash_profile would re-enter this script.
-	exec /bin/bash
+    echo "Missing XDG_RUNTIME_DIR ($XDG_RUNTIME_DIR); refusing to start Plasma." >&2
+    # Do not use a login shell here: .bash_profile would re-enter this script.
+    exec /bin/bash
 fi
 
-exec /usr/lib/libexec/plasma-dbus-run-session-if-needed /usr/bin/startplasma-wayland
+# Run recovery inside the same D-Bus session as Plasma. The helper waits for
+# KWin, then obtains its live Wayland/D-Bus environment before starting Shell.
+exec /usr/lib/libexec/plasma-dbus-run-session-if-needed /bin/sh -c '
+    /usr/local/bin/xun-plasmashell-recovery &
+    exec /usr/bin/startplasma-wayland
+'
