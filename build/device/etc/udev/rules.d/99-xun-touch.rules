@@ -1,4 +1,4 @@
 # X11/libinput correction for the FT8203 on the xun portrait panel.
-# The kernel-level touch fix is already correct; XFCE/X11 reports the Y
-# coordinate in the opposite direction. Correct Y only, leaving X unchanged.
-ACTION=="add|change", KERNEL=="event*", ATTRS{name}=="Focal*ech FT8203 Touchscreen", ENV{LIBINPUT_CALIBRATION_MATRIX}="1 0 0 0 -1 1"
+# Y is already correct in XFCE; only the X coordinate is reversed.
+# Keep Y unchanged and mirror X only.
+ACTION=="add|change", KERNEL=="event*", ATTRS{name}=="Focal*ech FT8203 Touchscreen", ENV{LIBINPUT_CALIBRATION_MATRIX}="-1 0 1 0 1 0"
