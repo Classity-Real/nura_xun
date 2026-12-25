@@ -8,7 +8,18 @@
 # need a PAM-registered session, just its own daemon plus the user in the
 # "seat" group (install-image-inner.sh adds xun to it); start it before
 # anything that opens a seat.
-rc-service seatd start
+#
+# Launched directly rather than via `rc-service seatd start`: the seatd apk
+# only ships the daemon, the openrc init.d script is a separate seatd-openrc
+# package we don't install, so rc-service had nothing to start and silently
+# did nothing.
+if [ ! -S /run/seatd.sock ] && command -v seatd >/dev/null 2>&1; then
+	seatd -g seat &
+	for i in 1 2 3 4 5 6 7 8 9 10; do
+		[ -S /run/seatd.sock ] && break
+		sleep 0.2
+	done
+fi
 rc-service dbus start
 rc-service elogind start
 rc-service polkit start
