@@ -27,6 +27,11 @@ cat >"$ROOT/etc/environment" <<EOF
 LANG=$LOC
 LC_ALL=$LOC
 EOF
+# Alpine uses OpenRC rather than systemd-vconsole, but startxfce4 --wayland
+# reads KEYMAP from /etc/vconsole.conf via awk to choose XKB_DEFAULT_LAYOUT.
+cat >"$ROOT/etc/vconsole.conf" <<EOF
+KEYMAP=$LAYOUT
+EOF
 
 # Fuso horário
 if [ -e "$ROOT/usr/share/zoneinfo/$TZ_NAME" ]; then

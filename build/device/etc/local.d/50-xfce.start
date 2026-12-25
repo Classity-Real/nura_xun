@@ -9,12 +9,15 @@
 # "seat" group (install-image-inner.sh adds xun to it); start it before
 # anything that opens a seat.
 #
-# Launched directly rather than via `rc-service seatd start`: the seatd apk
-# only ships the daemon, the openrc init.d script is a separate seatd-openrc
-# package we don't install, so rc-service had nothing to start and silently
-# did nothing.
+# Prefer the OpenRC service when seatd-openrc is installed (Alpine pulls it in
+# automatically), and fall back to launching seatd directly if the init script
+# is missing or failed to start. Redirect stdio so OpenRC local does not hang
+# waiting on the background daemon and startup errors are preserved in a log.
+if [ ! -S /run/seatd.sock ] && [ -x /etc/init.d/seatd ]; then
+	rc-service seatd start 2>/dev/null || true
+fi
 if [ ! -S /run/seatd.sock ] && command -v seatd >/dev/null 2>&1; then
-	seatd -g seat &
+	seatd -g seat </dev/null >/var/log/seatd.log 2>&1 &
 	for i in 1 2 3 4 5 6 7 8 9 10; do
 		[ -S /run/seatd.sock ] && break
 		sleep 0.2
