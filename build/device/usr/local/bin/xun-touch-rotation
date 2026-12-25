@@ -1,58 +1,74 @@
 #!/bin/sh
-# Keep FT8203 coordinates aligned with the XRandR display rotation.
-# The udev rule supplies the known-good portrait baseline. These matrices
-# compose that baseline with the selected XRandR rotation.
+# Keep the FT8203 touchscreen aligned with the DSI output under Labwc/Wayland.
+# The base portrait correction is composed with the active wl_output transform.
 set -eu
 
-TOUCH_NAME="FocalTech FT8203 Touchscreen"
-LAST_ROTATION=""
+OUTPUT="DSI-1"
+CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config/xfce4}/labwc"
+RC_FILE="$CONFIG_DIR/rc.xml"
+LAST_TRANSFORM=""
 
-get_rotation() {
-    xrandr --current --verbose 2>/dev/null | awk '
-        /^DSI-1 connected/ { in_dsi=1; next }
-        /^[^[:space:]]/ { if (in_dsi) exit; in_dsi=0 }
-        in_dsi && /Rotation:/ { print $2; exit }
-    '
+get_transform() {
+	wlr-randr 2>/dev/null | awk -v output="$OUTPUT" '
+		$1 == output { in_output=1; next }
+		/^[^[:space:]]/ { if (in_output) exit; in_output=0 }
+		in_output && $1 == "Transform:" { print $2; exit }
+	'
 }
 
 apply_matrix() {
-    rotation="$1"
-    case "$rotation" in
-        normal)
-            # Portrait: X unchanged, Y inverted.
-            matrix="1 0 0 0 -1 1"
-            ;;
-        right)
-            # Normal landscape (USB-C on the right): rotate touch clockwise.
-            matrix="0 1 0 1 0 0"
-            ;;
-        left)
-            # Flipped landscape (USB-C on the left).
-            matrix="0 -1 1 -1 0 1"
-            ;;
-        inverted)
-            # Upside-down portrait.
-            matrix="-1 0 1 0 1 0"
-            ;;
-        *)
-            return 1
-            ;;
-    esac
+	transform="$1"
+	case "$transform" in
+		normal|0)
+			# Portrait baseline: X unchanged, Y inverted.
+			matrix="1 0 0 0 -1 1"
+			;;
+		90|right)
+			# Normal landscape: USB-C edge on the right (90 degrees CW).
+			matrix="0 1 0 1 0 0"
+			;;
+		270|left)
+			# Flipped landscape: USB-C edge on the left (270 degrees CW).
+			matrix="0 -1 1 -1 0 1"
+			;;
+		180|inverted)
+			matrix="-1 0 1 0 1 0"
+			;;
+		*)
+			return 1
+			;;
+	esac
 
-    device="$(xinput list --name-only 2>/dev/null | grep -i 'FT8203' | head -n 1 || true)"
-    [ -n "$device" ] || return 1
-    # The property is provided by xf86-input-libinput.
-    # shellcheck disable=SC2086
-    xinput set-prop "$device" "libinput Calibration Matrix" $matrix >/dev/null 2>&1
+	mkdir -p "$CONFIG_DIR"
+	tmp="$RC_FILE.tmp"
+	cat >"$tmp" <<EOF
+<?xml version="1.0"?>
+<labwc_config>
+  <libinput>
+    <device>
+      <name>FocalTech FT8203 Touchscreen</name>
+      <calibrationMatrix>$matrix</calibrationMatrix>
+    </device>
+  </libinput>
+</labwc_config>
+EOF
+	if ! cmp -s "$tmp" "$RC_FILE" 2>/dev/null; then
+		mv "$tmp" "$RC_FILE"
+		# Labwc reloads rc.xml and reapplies the libinput device configuration.
+		labwc --reconfigure >/dev/null 2>&1 || true
+	else
+		rm -f "$tmp"
+	fi
 }
 
-# Xfce autostart can run before the display and touchscreen are ready.
+# Labwc starts this from its Wayland autostart file. Wait for DSI-1 to appear,
+# then update only when its transform changes.
 while :; do
-    rotation="$(get_rotation || true)"
-    if [ -n "$rotation" ] && [ "$rotation" != "$LAST_ROTATION" ]; then
-        if apply_matrix "$rotation"; then
-            LAST_ROTATION="$rotation"
-        fi
-    fi
-    sleep 1
+	transform="$(get_transform || true)"
+	if [ -n "$transform" ] && [ "$transform" != "$LAST_TRANSFORM" ]; then
+		if apply_matrix "$transform"; then
+			LAST_TRANSFORM="$transform"
+		fi
+	fi
+	sleep 1
 done
