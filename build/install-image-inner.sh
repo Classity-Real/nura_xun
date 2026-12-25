@@ -158,7 +158,6 @@ cat >"$ROOT/etc/inittab" <<'INITTAB'
 ::sysinit:/sbin/openrc sysinit
 ::sysinit:/sbin/openrc boot
 ::wait:/sbin/openrc default
-tty0::respawn:/sbin/getty -L 115200 tty0 vt100
 ttyGS0::respawn:/sbin/getty -L 115200 ttyGS0 vt100
 tty1::respawn:/sbin/agetty --autologin xun --noclear tty1 38400
 ::ctrlaltdel:/sbin/reboot
