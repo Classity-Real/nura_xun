@@ -19,6 +19,7 @@ lightdm-gtk-greeter
 lightdm-openrc
 xorg-server
 xf86-input-libinput
+xinput
 setxkbmap
 mesa-dri-gallium
 xfce-polkit
