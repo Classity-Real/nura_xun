@@ -50,6 +50,23 @@ The session is run by **SDDM** in Wayland mode, with automatic login of `xun`;
 `build/device/etc/sddm.conf.d/autologin.conf` holds that setting. greetd and
 GDM are removed from the default runlevel.
 
+### Plasma Shell startup recovery
+
+The userdata image installs an XDG autostart entry for the `xun` account at
+`/home/xun/.config/autostart/plasmashell-recovery.desktop`. It runs
+`/home/xun/.local/bin/start-plasmashell.sh` through `/bin/sh` after the
+Wayland session starts. The helper waits eight seconds, checks whether
+`plasmashell` is already running, and starts it with `--replace` only when
+it is missing. It inherits the active session's D-Bus and Wayland environment
+rather than hard-coding a display or bus address. Startup output is written to
+`/tmp/plasmashell-startup.log`.
+
+Both the full userdata image build (`build/install-image-inner.sh`, which
+copies `build/device` into the rootfs) and the on-device
+`build/deploy-rootfs.sh` deployment install these files. This is a recovery
+workaround for a session where KWin starts but Plasma Shell does not; it does
+not replace investigation of the underlying startup failure.
+
 GDM is not only a convenience here. GNOME Shell 50 decides whether the
 machine can lock at all in `js/misc/loginManager.js`:
 
@@ -243,6 +260,8 @@ false`); the screen still blanks on idle and a touch brings it back.
 | --- | --- |
 | `build/make-rootfs.sh` | creates `root` and `xun` with their passwords |
 | `build/deploy-rootfs.sh` | installs `build/device` and `build/ucm2`, creates `xun` if missing, runs `dconf update`, drops greetd from the default runlevel |
+| `build/device/home/xun/.config/autostart/plasmashell-recovery.desktop` | launches the Plasma Shell recovery helper during KDE session startup |
+| `build/device/home/xun/.local/bin/start-plasmashell.sh` | waits for the Wayland session, then starts `plasmashell --replace` only if it is absent; logs to `/tmp/plasmashell-startup.log` |
 | `build/device/etc/gdm/custom.conf` | GDM autologin of `xun` on Wayland |
 | `build/device/etc/local.d/50-gnome.start` | dbus, elogind, polkit, `/run/systemd/seats`, GDM |
 | `build/device/etc/dconf/db/local.d/00-xun` | power key action, idle time, lock settings |
