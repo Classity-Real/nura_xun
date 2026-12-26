@@ -472,10 +472,15 @@
 		/* DPDM is triggered by the charger driver after gadget pull-up release. */
 		ti,enable-termination;
 
+		/*
+		 * The BQ25890 VBUS regulator is enable/disable-only; its driver
+		 * does not implement set_voltage. Keep voltage selection in
+		 * ti,boost-voltage above and do not impose regulator constraints
+		 * that make regulator registration attempt an unsupported
+		 * 2.6 V -> 5 V transition.
+		 */
 		usb_otg_vbus: usb-otg-vbus {
 			regulator-name = "usb_otg_vbus";
-			regulator-min-microvolt = <5000000>;
-			regulator-max-microvolt = <5000000>;
 		};
 	};
 };
