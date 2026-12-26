@@ -1,0 +1,84 @@
+# Re-publish an existing Debian image from Namespace storage without rebuilding it.
+name: xun Debian image downloader (Namespace)
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_run_id:
+        description: "Run ID of the successful xun Debian image build"
+        required: true
+        type: string
+      suite:
+        description: "Debian suite used by the source build"
+        required: true
+        type: choice
+        default: trixie
+        options:
+          - trixie
+          - forky
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: xun-debian-download-${{ inputs.source_run_id }}
+  cancel-in-progress: false
+
+jobs:
+  download:
+    name: Fetch existing image from Namespace
+    runs-on: namespace-profile-workshop
+    timeout-minutes: 45
+    steps:
+      - name: Download image from Namespace storage
+        uses: namespace-actions/download-artifact@v2
+        with:
+          name: xun-debian-${{ inputs.suite }}-image
+          path: downloaded
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: ${{ inputs.source_run_id }}
+
+      - name: Verify downloaded image
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd downloaded
+          test -s SHA256SUMS || { echo "::error::Checksum manifest missing"; exit 1; }
+          sha256sum --check SHA256SUMS
+          image_count=$(find . -maxdepth 1 -type f -name 'xun-debian-*.img.sparse' | wc -l)
+          test "$image_count" -eq 1 || {
+            echo "::error::Expected exactly one sparse Debian image, found $image_count"
+            find . -maxdepth 1 -type f -printf '%f\n'
+            exit 1
+          }
+          image=$(find . -maxdepth 1 -type f -name 'xun-debian-*.img.sparse' -print -quit)
+          python3 - "$image" <<'PY'
+          import struct, sys
+          with open(sys.argv[1], "rb") as f:
+              magic = f.read(4)
+          if len(magic) != 4 or struct.unpack("<I", magic)[0] != 0xED26FF3A:
+              raise SystemExit("Downloaded file is not a valid Android sparse image")
+          print("Android sparse image header verified.")
+          PY
+
+      - name: Re-publish verified image for direct download
+        uses: actions/upload-artifact@v4
+        with:
+          name: xun-debian-${{ inputs.suite }}-verified-download
+          path: downloaded/*
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+
+      - name: Download summary
+        shell: bash
+        run: |
+          {
+            echo "## Debian image download"
+            echo
+            echo "Source build run: ${{ inputs.source_run_id }}"
+            echo "Fetched from Namespace storage and checksum-verified."
+            echo "Download the `xun-debian-${{ inputs.suite }}-verified-download` artifact below."
+          } >> "$GITHUB_STEP_SUMMARY"
