@@ -141,6 +141,7 @@ case "$list" in
 kde)
 	install -D -m 644 "$dev/etc/xdg/kwinrc" "$R/etc/xdg/kwinrc"
 	sed -i "s|^InputMethod=.*|InputMethod=$kbd_desktop|" "$R/etc/xdg/kwinrc"
+	mkdir -p "$R/etc/environment.d"
 	echo 'QSG_USE_SIMPLE_ANIMATION_DRIVER=1' >"$R/etc/environment.d/90-xun.conf"
 	# Same lock-screen convenience as Alpine, on top of Debian's PAM stack
 	# (Alpine's /etc/pam.d/kde includes base-auth, which Debian lacks).
