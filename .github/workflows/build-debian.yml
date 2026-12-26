@@ -182,20 +182,24 @@ jobs:
             echo "same way if the Debian image does not boot or regresses."
           } > "build/out/xun-debian-$SUITE-$slug.FLASH-INSTRUCTIONS.txt"
 
-      - name: Upload Debian image artifact
-        uses: actions/upload-artifact@v4
+      # Store the large image in Namespace's high-performance artifact storage.
+      # Compression level 0 avoids wasting runner time recompressing sparse data.
+      - name: Upload Debian image to Namespace
+        uses: namespace-actions/upload-artifact@v1
         with:
           name: xun-debian-${{ env.SUITE }}-image
           retention-days: 7
+          compression-level: 0
           if-no-files-found: error
           path: |
             build/out/xun-debian-*.img.sparse
             build/out/xun-debian-*.FLASH-INSTRUCTIONS.txt
 
-      - name: Upload package manifest
-        uses: actions/upload-artifact@v4
+      - name: Upload package manifest to Namespace
+        uses: namespace-actions/upload-artifact@v1
         with:
           name: xun-debian-${{ env.SUITE }}-packages
           retention-days: 7
+          compression-level: 0
           if-no-files-found: error
           path: build/out/xun-debian-*.packages.txt
