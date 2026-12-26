@@ -1,14 +1,46 @@
 #!/bin/sh
 # Port of build/device/etc/local.d/60-modem.start. tqftpserv and rmtfs are
-# systemd units here (Debian's rmtfs -s already starts the modem), and
-# NetworkManager runs on its own and picks up wlan0 when it appears.
-sleep 2
+# systemd units here (xun-modem.service's After=/Wants= already orders this
+# script after both), and NetworkManager runs on its own and picks up wlan0
+# whenever udev adds it.
+#
+# The Alpine script used fixed sleeps (2s before checking remoteproc, 5s
+# before the ath10k_snoc rebind) tuned against OpenRC's slower, more serial
+# boot. systemd starts units in parallel, so by the time this unit runs the
+# modem DSP may not yet be at the point those sleeps assumed -- the rebind
+# can then fire before the WLAN firmware the modem serves over QRTR is
+# actually ready, leaving ath10k_snoc bound to incomplete/fallback firmware
+# state (Wi-Fi associates but is badly degraded, rather than absent). Poll
+# with bounded timeouts instead of trusting fixed delays.
 state=/sys/class/remoteproc/remoteproc0/state
+drv=/sys/bus/platform/drivers/ath10k_snoc
+
+i=0
+while [ "$i" -lt 10 ] && [ ! -e "$state" ]; do
+	i=$((i + 1))
+	sleep 1
+done
+
 if [ -e "$state" ] && [ "$(cat "$state")" = offline ]; then
 	echo start >"$state"
 fi
-sleep 5
-drv=/sys/bus/platform/drivers/ath10k_snoc
+
+# Wait for the DSP to actually report running rather than guessing a delay;
+# this is the step whose real-world timing varies most between the two init
+# systems. If it never gets there, fall through and try the rebind anyway --
+# that matches the original script's best-effort behaviour.
+i=0
+while [ "$i" -lt 30 ] && [ "$(cat "$state" 2>/dev/null)" != running ]; do
+	i=$((i + 1))
+	sleep 1
+done
+
+i=0
+while [ "$i" -lt 10 ] && [ ! -e "$drv" ]; do
+	i=$((i + 1))
+	sleep 1
+done
+
 if [ -e "$drv" ]; then
 	echo c800000.wifi >"$drv/unbind" 2>/dev/null
 	sleep 1

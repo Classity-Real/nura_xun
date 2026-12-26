@@ -97,6 +97,7 @@ put() { # put <mode> <path below device/> [destination]
 	install -D -m "$1" "$dev/$2" "$R/${3:-$2}"
 }
 put 644 etc/NetworkManager/conf.d/99-wifi-mac.conf
+put 644 etc/NetworkManager/conf.d/90-xun-wifi-powersave.conf
 put 755 etc/NetworkManager/dispatcher.d/90-time-sync
 put 644 etc/bluetooth/main.conf
 put 644 etc/dnsmasq-xun.conf
