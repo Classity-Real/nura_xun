@@ -44,18 +44,29 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          cd downloaded
-          test -s SHA256SUMS || { echo "::error::Checksum manifest missing"; exit 1; }
+
+          # Artifact producers may preserve build/out as a directory. Find
+          # the manifest instead of assuming it is at the download root.
+          mapfile -t manifests < <(find downloaded -type f -name SHA256SUMS -print)
+          test "${#manifests[@]}" -eq 1 || {
+            echo "::error::Expected exactly one SHA256SUMS manifest, found ${#manifests[@]}"
+            find downloaded -maxdepth 5 -type f -printf '%p\\n'
+            exit 1
+          }
+
+          artifact_dir="$(dirname "${manifests[0]}")"
+          cd "$artifact_dir"
+          test -s SHA256SUMS || { echo "::error::Checksum manifest is empty"; exit 1; }
           sha256sum --check SHA256SUMS
 
-          image_count=$(find . -maxdepth 1 -type f -name 'xun-debian-*.img.sparse' | wc -l)
-          test "$image_count" -eq 1 || {
-            echo "::error::Expected exactly one sparse Debian image, found $image_count"
+          mapfile -t images < <(find . -maxdepth 1 -type f -name 'xun-debian-*.img.sparse' -print)
+          test "${#images[@]}" -eq 1 || {
+            echo "::error::Expected exactly one sparse Debian image, found ${#images[@]}"
             find . -maxdepth 1 -type f -printf '%f\\n'
             exit 1
           }
 
-          image=$(find . -maxdepth 1 -type f -name 'xun-debian-*.img.sparse' -print -quit)
+          image="${images[0]}"
           python3 - "$image" <<'PY'
           import os, struct, sys
           path = sys.argv[1]
@@ -73,11 +84,15 @@ jobs:
           print(f"Verified sparse image header: {total_blks} blocks, {total_chunks} chunks.")
           PY
 
-          test -s "$(find . -maxdepth 1 -type f -name 'xun-debian-*.FLASH-INSTRUCTIONS.txt' -print -quit)" || {
-            echo "::error::Flash instructions are missing or empty"
+          mapfile -t instructions < <(find . -maxdepth 1 -type f -name 'xun-debian-*.FLASH-INSTRUCTIONS.txt' -print)
+          test "${#instructions[@]}" -eq 1 && test -s "${instructions[0]}" || {
+            echo "::error::Expected exactly one non-empty flash instructions file"
             exit 1
           }
 
+          # Publish a clean, flat directory regardless of the source artifact layout.
+          mkdir -p "$GITHUB_WORKSPACE/verified"
+          cp -- "$image" "${instructions[0]}" SHA256SUMS "$GITHUB_WORKSPACE/verified/"
       - name: Publish verified artifact to Namespace
         uses: namespace-actions/upload-artifact@v1
         with:
