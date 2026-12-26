@@ -404,22 +404,36 @@ text = text.replace(
     'log "no usable root partition with GPT PARTLABEL=Linux or SD root image"'
 )
 
-# A one-time offline repair using a bundled, cross-fetched e2fsck was tried
-# here (and removed): it corrupted the Linux filesystem on real hardware on
-# every single confirmed-fresh flash (scrambled inode/directory-entry types --
-# /sbin showing up as "not a directory", /etc/os-release as a directory).
-# The most likely cause: the bundled e2fsck's shared-library dependencies
-# (util-linux-libs, for libblkid/libuuid) were dropped from the fetch list in
-# 238a5da, and the one guard meant to catch a missing runtime dependency
-# (aarch64-alpine-linux-musl-lddtree) silently no-ops on a plain GitHub
-# Actions runner that doesn't have that cross tool installed, so the gap was
-# never caught in CI. Repairing a device-side ext4 with a hand-bundled musl
-# cross binary of uncertain dependency closure is not worth the risk the
-# build-time e2fsck check already catches build-level corruption, and
-# build/device/etc/local.d/00-userdata-checkup.start covers the
-# boots-with-errors case using Alpine's own properly-installed e2fsprogs
-# package once the real rootfs is up, not a bundled cross binary.
-needle = 'if [ -n "$root" ] && mount -t ext4 -o rw,noatime "$root" /newroot; then'
+# Run e2fsck only on the GPT partition selected as PARTLABEL=Linux.
+# The initramfs stages e2fsprogs and its runtime libraries in fetch-sources.sh.
+# This matches the manual recovery command that restored boot on the device.
+# Android partitions and SD-card loop images are never checked here.
+repair = """if [ -n "$root" ] && [ -b "$root" ]; then
+	root_name=${root##*/}
+	root_part=$(sed -n 's/^PARTNAME=//p' "/sys/class/block/$root_name/uevent")
+	if [ "$root_part" = Linux ]; then
+		log "checking Linux filesystem on $root"
+		e2fsck -f -y "$root"
+		fsck_status=$?
+		case "$fsck_status" in
+		0|1)
+			log "Linux filesystem check passed (status $fsck_status)"
+			;;
+		2|3)
+			log "Linux filesystem repaired; rebooting before mount"
+			reboot -f
+			root=
+			;;
+		*)
+			log "e2fsck failed with status $fsck_status; leaving Linux unmounted"
+			root=
+			;;
+		esac
+	fi
+fi
+
+"""
+if [ -n "$root" ] && mount -t ext4 -o rw,noatime "$root" /newroot; thenneedle = 'if [ -n "$root" ] && mount -t ext4 -o rw,noatime "$root" /newroot; then'
 if text.count(needle) != 1:
     raise SystemExit("could not find exactly one final root-mount point")
 open(output, "w", encoding="utf-8").write(text)
@@ -434,6 +448,10 @@ if grep -q 'cttyhack' "$INIT_XUN"; then
 fi
 grep -q '/tmp/shell.pid' "$INIT_XUN" || {
 	echo "xun initramfs serial shell pid tracking was not generated" >&2
+	exit 1
+}
+grep -Fq 'e2fsck -f -y "$root"' "$INIT_XUN" || {
+	echo "xun initramfs automatic Linux filesystem repair was not generated" >&2
 	exit 1
 }
 cat >"$WORK/initramfs.list" <<EOF
