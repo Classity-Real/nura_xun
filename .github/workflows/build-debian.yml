@@ -164,6 +164,13 @@ jobs:
             echo "same way if the Debian image does not boot or regresses."
           } > "build/out/xun-debian-$SUITE-$slug.FLASH-INSTRUCTIONS.txt"
 
+      - name: Generate image checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd build/out
+          sha256sum xun-debian-*.img.sparse xun-debian-*.FLASH-INSTRUCTIONS.txt > SHA256SUMS
+
       - name: Upload Debian image artifact
         uses: actions/upload-artifact@v4
         with:
@@ -173,6 +180,7 @@ jobs:
           path: |
             build/out/xun-debian-*.img.sparse
             build/out/xun-debian-*.FLASH-INSTRUCTIONS.txt
+            build/out/SHA256SUMS
 
       - name: Upload package manifest
         uses: actions/upload-artifact@v4
