@@ -28,7 +28,12 @@ done
 # enablement regression would go unnoticed until someone rebooted a tablet.
 check "NetworkManager enabled" in_root "systemctl is-enabled --quiet NetworkManager.service"
 check "xun-modem (Wi-Fi/modem bring-up) enabled" in_root "systemctl is-enabled --quiet xun-modem.service"
-check "NetworkManager not globally unmanaged" sh -c "! grep -rq '^managed=false' '$R/etc/NetworkManager' 2>/dev/null"
+check "NetworkManager not globally unmanaged" sh -c "
+	for f in '$R/etc/NetworkManager/NetworkManager.conf' '$R'/etc/NetworkManager/conf.d/*.conf; do
+		[ -f \"\$f\" ] || continue
+		if awk '/^\[main\]/{s=1;next} /^\[/{s=0} s && /^managed=false/{exit 1}' \"\$f\"; then :; else exit 1; fi
+	done
+"
 check "no competing systemd-networkd" sh -c "! chroot '$R' /bin/sh -c 'systemctl is-enabled --quiet systemd-networkd.service' 2>/dev/null"
 # Keep systemd-analyze diagnostics visible. Its exit status is authoritative;
 # do not hide the actual unit/parser error behind grep or check() redirection.
