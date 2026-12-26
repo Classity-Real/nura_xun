@@ -186,7 +186,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          sha256sum build/out/xun-debian-*.img.sparse build/out/xun-debian-*.FLASH-INSTRUCTIONS.txt > build/out/SHA256SUMS
+          cd build/out
+          sha256sum xun-debian-*.img.sparse xun-debian-*.FLASH-INSTRUCTIONS.txt > SHA256SUMS
 
       # Store the large image in Namespace's high-performance artifact storage.
       # Compression level 0 avoids wasting runner time recompressing sparse data.
