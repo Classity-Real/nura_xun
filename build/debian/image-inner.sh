@@ -125,6 +125,12 @@ fi
 # may be copied as a directory over them.
 cp -r --no-preserve=ownership "$D/overlay/etc/." "$R/etc/"
 cp -r --no-preserve=ownership "$D/overlay/usr/." "$R/usr/"
+# The overlay contains the sensor unit for sensor-enabled images. Remove it
+# from sensor-disabled builds as well as omitting the executable and enablement;
+# verify-rootfs checks every xun-*.service, including disabled units.
+if [ "$SENSORS" != 1 ]; then
+\trm -f "$R/etc/systemd/system/xun-sensors.service"
+fi
 chmod 755 "$R"/usr/local/bin/xun-start-session "$R"/usr/local/bin/lpunpack \
 	"$R"/usr/local/lib/xun/*
 chmod 440 "$R/etc/sudoers.d/xun"
