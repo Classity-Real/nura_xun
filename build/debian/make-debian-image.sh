@@ -6,7 +6,7 @@
 #   DESKTOP=XFCE ./build/debian/make-debian-image.sh
 #
 # Variables: DESKTOP ("KDE Plasma Desktop" (default), XFCE, GNOME,
-# "GNOME (Debloated)"), SUITE (trixie, forky), SENSORS (1, 0), SIZE (12G),
+# "GNOME (Debloated)"), SUITE (trixie, forky), SENSORS (1, 0), SIZE (64G),
 # MIRROR, LOCALE, TZ_NAME, KB_LAYOUT.
 # Needs Docker; registers qemu-aarch64 binfmt if the host is not arm64.
 set -eu
@@ -26,7 +26,7 @@ docker run --rm --privileged --platform linux/arm64 \
 	-v "$BUILD:/src:ro" -v "$OUT:/out" \
 	-e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
 	-e SUITE="$SUITE" -e DESKTOP="${DESKTOP:-KDE Plasma Desktop}" \
-	-e SENSORS="${SENSORS:-1}" -e SIZE="${SIZE:-12G}" \
+	-e SENSORS="${SENSORS:-1}" -e SIZE="${SIZE:-64G}" \
 	${MIRROR:+-e MIRROR="$MIRROR"} ${LOCALE:+-e LOCALE="$LOCALE"} \
 	${TZ_NAME:+-e TZ_NAME="$TZ_NAME"} ${KB_LAYOUT:+-e KB_LAYOUT="$KB_LAYOUT"} \
 	"debian:$SUITE" bash /src/debian/image-inner.sh
