@@ -135,11 +135,14 @@ jobs:
           # ext4 FEATURE_C12 produced by the newer Debian Trixie toolchain.
           # Run the independent check with Trixie e2fsprogs instead of the
           # runner host version. The image is read-only to the checker.
-          docker run --rm -v "$RUNNER_TEMP:/images:ro" debian:trixie-slim sh -ec '
+          # Bind-mount the exact image file, rather than the directory, so
+          # no host-only shell variable needs to be expanded inside Docker.
+          docker run --rm -v "$RAW:/image.raw:ro" debian:trixie-slim sh -ec '
             apt-get update -qq
             apt-get install -y -qq --no-install-recommends e2fsprogs
             e2fsck -V
-            e2fsck -fn "/images/$(basename "$RAW")"
+            test -f /image.raw
+            e2fsck -fn /image.raw
           '
           rm -f "$RAW"
 
