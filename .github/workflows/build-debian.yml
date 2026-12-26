@@ -39,6 +39,11 @@ on:
         required: false
         type: string
         default: 64G
+      skip_integrity_check:
+        description: "Skip the post-build sparse-image round-trip and e2fsck check"
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -111,6 +116,7 @@ jobs:
           MIRROR: http://deb.debian.org/debian
 
       - name: Check output integrity
+        if: ${{ !inputs.skip_integrity_check }}
         shell: bash
         run: |
           set -euo pipefail
