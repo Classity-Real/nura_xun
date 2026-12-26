@@ -406,7 +406,7 @@ text = text.replace(
 
 # Run e2fsck only on the GPT partition selected as PARTLABEL=Linux.
 # The initramfs stages e2fsprogs and its runtime libraries in fetch-sources.sh.
-# This matches the manual recovery command that restored boot on the device.
+# Temporary boot-time recovery: use the same command that restored boot on-device.
 # Android partitions and SD-card loop images are never checked here.
 repair = """if [ -n "$root" ] && [ -b "$root" ]; then
 	root_name=${root##*/}
