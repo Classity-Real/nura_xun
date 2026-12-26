@@ -11,7 +11,7 @@ D=$SRC/debian
 SUITE=${SUITE:-trixie}
 DESKTOP=${DESKTOP:-KDE Plasma Desktop}
 SENSORS=${SENSORS:-1}
-SIZE=${SIZE:-12G}
+SIZE=${SIZE:-64G}
 MIRROR=${MIRROR:-http://deb.debian.org/debian}
 export DEBIAN_FRONTEND=noninteractive LC_ALL=C.UTF-8
 
