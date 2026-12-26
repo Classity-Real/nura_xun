@@ -1,0 +1,183 @@
+# Build a Debian rootfs image for xun (build/debian/make-debian-image.sh),
+# evaluated as an alternative userspace to the Alpine image built by
+# .github/workflows/image.yml. Manual dispatch only: this branch is an
+# isolated test path and is not meant to run automatically on every push
+# until the Debian build is validated (see build/debian handoff notes).
+#
+# Artifacts are named xun-debian-* to stay clearly separate from the
+# Alpine xun-boot-img / xun-userdata-img artifacts image.yml uploads.
+name: xun Debian image (experimental)
+
+on:
+  workflow_dispatch:
+    inputs:
+      suite:
+        description: "Debian suite"
+        required: true
+        type: choice
+        default: trixie
+        options:
+          - trixie
+          - forky
+      desktop:
+        description: "Desktop environment"
+        required: true
+        type: choice
+        default: KDE Plasma Desktop
+        options:
+          - KDE Plasma Desktop
+          - XFCE
+          - GNOME
+          - GNOME (Debloated)
+      sensors:
+        description: "Build the ADSP sensor stack (hexagonrpcd/libssc)"
+        required: false
+        type: boolean
+        default: true
+      size:
+        description: "Image size (passed to truncate, e.g. 12G)"
+        required: false
+        type: string
+        default: 12G
+
+permissions:
+  contents: read
+
+concurrency:
+  group: xun-debian-image
+  cancel-in-progress: true
+
+jobs:
+  debian-image:
+    runs-on: namespace-profile-workshop
+    timeout-minutes: 180
+    env:
+      SUITE: ${{ inputs.suite }}
+      DESKTOP: ${{ inputs.desktop }}
+      SENSORS: ${{ inputs.sensors == true && '1' || '0' }}
+      SIZE: ${{ inputs.size }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Free runner disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc \
+            /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          sudo docker image prune --all --force
+          df -h /
+
+      - name: Install host build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y android-sdk-libsparse-utils e2fsprogs
+
+      - name: Enable ARM64 containers
+        uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm64
+
+      - name: Check Debian build inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          required=(
+            build/debian/make-debian-image.sh build/debian/image-inner.sh
+            build/debian/verify-rootfs.sh build/debian/build-sensors.sh
+            build/debian/packages/base.txt build/debian/packages/kde.txt
+            build/debian/packages/xfce.txt build/debian/packages/gnome.txt
+            build/debian/packages/gnome-debloated.txt
+            build/debian/patches/xun-sensors-systemd.patch
+          )
+          for file in "${required[@]}"; do
+            test -s "$file" || { echo "::error::Required build input missing or empty: $file"; exit 1; }
+          done
+          test -d build/debian/overlay
+          # These are shared with the Alpine image and must already be present
+          # in the repository (this workflow does not fetch firmware/sources).
+          test -d build/device
+          test -d build/ucm2
+          echo "Debian build preflight passed."
+
+      - name: Build Debian rootfs and image
+        # make-debian-image.sh runs image-inner.sh in a privileged arm64
+        # Debian container. image-inner.sh calls verify-rootfs.sh itself
+        # near the end of the build (under `set -euo pipefail`), so a
+        # failed verification check fails this step — and the job — before
+        # any image is produced.
+        run: ./build/debian/make-debian-image.sh
+        env:
+          MIRROR: http://deb.debian.org/debian
+
+      - name: Check output integrity
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "$DESKTOP" in
+            "KDE Plasma Desktop") slug=kde ;;
+            XFCE) slug=xfce ;;
+            GNOME) slug=gnome ;;
+            "GNOME (Debloated)") slug=gnome-debloated ;;
+          esac
+          IMG="build/out/xun-debian-$SUITE-$slug.img.sparse"
+          MANIFEST="build/out/xun-debian-$SUITE-$slug.packages.txt"
+          test -s "$IMG" || { echo "::error::Sparse image missing or empty: $IMG"; exit 1; }
+          test -s "$MANIFEST" || { echo "::error::Package manifest missing or empty: $MANIFEST"; exit 1; }
+
+          # Round-trip the sparse image back to a raw ext4 image and run an
+          # independent e2fsck, so a corrupt or truncated sparse conversion
+          # is caught here even if image-inner.sh's own build-time e2fsck
+          # looked fine on the pre-sparse image.
+          RAW="$RUNNER_TEMP/xun-debian-$SUITE-$slug.raw.img"
+          simg2img "$IMG" "$RAW"
+          e2fsck -fn "$RAW"
+          rm -f "$RAW"
+
+          echo "image: $(du -h "$IMG" | cut -f1)"
+          echo "$IMG" >>"$GITHUB_STEP_SUMMARY"
+          sha256sum "$IMG" "$MANIFEST" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Write flash instructions
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "$DESKTOP" in
+            "KDE Plasma Desktop") slug=kde ;;
+            XFCE) slug=xfce ;;
+            GNOME) slug=gnome ;;
+            "GNOME (Debloated)") slug=gnome-debloated ;;
+          esac
+          {
+            echo "Redmi Pad SE (xun) — EXPERIMENTAL Debian $SUITE ($DESKTOP) image"
+            echo
+            echo "This replaces only the Linux-labelled root filesystem partition."
+            echo "It does not touch Android userdata or Android boot, and it is"
+            echo "not an installer: it assumes the xun Linux partition already"
+            echo "exists (see the Alpine xun-install-image workflow)."
+            echo
+            echo "fastboot flash Linux xun-debian-$SUITE-$slug.img.sparse"
+            echo "fastboot --set-active=b"
+            echo "fastboot reboot"
+            echo
+            echo "Keep the Alpine image available as a fallback: reflash it the"
+            echo "same way if the Debian image does not boot or regresses."
+          } > "build/out/xun-debian-$SUITE-$slug.FLASH-INSTRUCTIONS.txt"
+
+      - name: Upload Debian image artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: xun-debian-${{ env.SUITE }}-image
+          retention-days: 7
+          if-no-files-found: error
+          path: |
+            build/out/xun-debian-*.img.sparse
+            build/out/xun-debian-*.FLASH-INSTRUCTIONS.txt
+
+      - name: Upload package manifest
+        uses: actions/upload-artifact@v4
+        with:
+          name: xun-debian-${{ env.SUITE }}-packages
+          retention-days: 7
+          if-no-files-found: error
+          path: build/out/xun-debian-*.packages.txt
