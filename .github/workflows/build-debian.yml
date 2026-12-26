@@ -182,6 +182,12 @@ jobs:
             echo "same way if the Debian image does not boot or regresses."
           } > "build/out/xun-debian-$SUITE-$slug.FLASH-INSTRUCTIONS.txt"
 
+      - name: Generate image checksum
+        shell: bash
+        run: |
+          set -euo pipefail
+          sha256sum build/out/xun-debian-*.img.sparse build/out/xun-debian-*.FLASH-INSTRUCTIONS.txt > build/out/SHA256SUMS
+
       # Store the large image in Namespace's high-performance artifact storage.
       # Compression level 0 avoids wasting runner time recompressing sparse data.
       - name: Upload Debian image to Namespace
@@ -194,6 +200,7 @@ jobs:
           path: |
             build/out/xun-debian-*.img.sparse
             build/out/xun-debian-*.FLASH-INSTRUCTIONS.txt
+            build/out/SHA256SUMS
 
       - name: Upload package manifest to Namespace
         uses: namespace-actions/upload-artifact@v1
