@@ -23,7 +23,13 @@ done
 for u in umtp-responder qrtr-ns; do
 	check "$u masked" test "$(readlink "$R/etc/systemd/system/$u.service")" = /dev/null
 done
-check "systemd units parse" in_root 'cd /etc/systemd/system && systemd-analyze verify --man=no --generators=no xun-*.service 2>&1 | grep -E "Unknown|Failed to parse|not executable" && exit 1; exit 0'
+# Keep systemd-analyze diagnostics visible. Its exit status is authoritative;
+# do not hide the actual unit/parser error behind grep or check() redirection.
+if in_root 'cd /etc/systemd/system && systemd-analyze verify --man=no --generators=no xun-*.service'; then
+	ok "systemd units parse"
+else
+	bad "systemd units parse (see systemd-analyze output above)"
+fi
 for f in qcom/a630_sqe.fw qcom/a610_zap.mdt qcom/sm6225/xiaomi/xun/adsp.mdt qcom/sm6225/xiaomi/xun/modem.mdt focaltech_ts_fw_boe_ft8203.bin qca/crnv13.bin ath10k/WCN3990/hw1.0/xiaomi-xun/board-2.bin; do
 	check "firmware $f" test -s "$R/usr/lib/firmware/$f"
 done
