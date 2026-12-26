@@ -1,8 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=Xun Plasma shell recovery
-Comment=Restart the Plasma shell if the desktop session starts blank
-Exec=/usr/local/bin/xun-plasmashell-recovery
-OnlyShowIn=KDE;
-NoDisplay=true
-X-GNOME-Autostart-enabled=true

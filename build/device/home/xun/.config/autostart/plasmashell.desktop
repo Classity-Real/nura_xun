@@ -1,7 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=Plasma Shell
-Exec=/usr/bin/plasmashell --replace
-OnlyShowIn=KDE;
-X-KDE-autostart-phase=2
-X-KDE-autostart-enabled=true

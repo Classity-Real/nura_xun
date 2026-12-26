@@ -23,6 +23,5 @@ fi
 # Run recovery inside the same D-Bus session as Plasma. The helper waits for
 # KWin, then obtains its live Wayland/D-Bus environment before starting Shell.
 exec /usr/lib/libexec/plasma-dbus-run-session-if-needed /bin/sh -c '
-    /usr/local/bin/xun-plasmashell-recovery &
     exec /usr/bin/startplasma-wayland
 '
