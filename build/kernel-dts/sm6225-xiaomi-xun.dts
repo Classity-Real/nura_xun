@@ -428,7 +428,10 @@
 			compatible = "usb-c-connector";
 			label = "USB-C";
 			power-role = "dual";
-			try-power-role = "sink";
+			/* Bias toward sourcing VBUS so a plain USB-A OTG peripheral
+			 * (no independent power of its own) actually gets powered;
+			 * "sink" here left host mode permanently unusable. */
+			try-power-role = "source";
 			data-role = "dual";
 			typec-power-opmode = "default";
 			pd-disable;
@@ -541,6 +544,11 @@
 	phy-names = "usb2-phy";
 	maximum-speed = "high-speed";
 	dr_mode = "otg";
+	/* Register as a generic USB role-switch consumer so the WUSB3801
+	 * Type-C controller's role detection (see typec@60) can actually
+	 * flip this controller between host and peripheral; without this,
+	 * role-switch-default-mode below is the only mode dwc3 ever uses. */
+	usb-role-switch;
 	role-switch-default-mode = "peripheral";
 };
 
