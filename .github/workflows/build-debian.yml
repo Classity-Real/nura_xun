@@ -131,7 +131,16 @@ jobs:
           # looked fine on the pre-sparse image.
           RAW="$RUNNER_TEMP/xun-debian-$SUITE-$slug.raw.img"
           simg2img "$IMG" "$RAW"
-          e2fsck -fn "$RAW"
+          # The hosted runner may ship e2fsprogs 1.46.x, which cannot read
+          # ext4 FEATURE_C12 produced by the newer Debian Trixie toolchain.
+          # Run the independent check with Trixie e2fsprogs instead of the
+          # runner host version. The image is read-only to the checker.
+          docker run --rm -v "$RUNNER_TEMP:/images:ro" debian:trixie-slim sh -ec '
+            apt-get update -qq
+            apt-get install -y -qq --no-install-recommends e2fsprogs
+            e2fsck -V
+            e2fsck -fn "/images/$(basename "$RAW")"
+          '
           rm -f "$RAW"
 
           echo "image: $(du -h "$IMG" | cut -f1)"
