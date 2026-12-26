@@ -1,0 +1,27 @@
+#!/bin/sh
+# Start the image's desktop on tty1. pam_systemd has already registered the
+# logind session and set XDG_RUNTIME_DIR and the user D-Bus address.
+# Output goes to the journal: journalctl -t xun-session
+#
+# Deliberately not carried over from Alpine's xun-start-plasma:
+#   QT_QPA_PLATFORM=wayland  set session-wide it also reaches the compositor
+#   the plasmashell recovery helper and autostart entry: systemd's
+#   plasma-plasmashell.service starts the shell once and restarts it on failure
+[ -n "${XDG_RUNTIME_DIR:-}" ] || { echo "no logind session" >&2; exit 1; }
+export XDG_SESSION_TYPE=wayland
+case "$(cat /etc/xun/desktop)" in
+"KDE Plasma Desktop")
+	export XDG_CURRENT_DESKTOP=KDE DESKTOP_SESSION=plasma
+	exec systemd-cat -t xun-session \
+		/usr/lib/aarch64-linux-gnu/libexec/plasma-dbus-run-session-if-needed \
+		/usr/bin/startplasma-wayland
+	;;
+XFCE)
+	export XDG_CURRENT_DESKTOP=XFCE
+	exec systemd-cat -t xun-session startxfce4 --wayland
+	;;
+*)
+	echo "nothing to start for this desktop" >&2
+	exit 1
+	;;
+esac

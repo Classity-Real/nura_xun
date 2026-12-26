@@ -1,0 +1,76 @@
+--- a/usr/bin/xun-sensors
++++ b/usr/bin/xun-sensors
+@@ -204,7 +204,7 @@
+ 		if [ -z "$super" ]; then
+ 			log "partição super não encontrada"
+ 		elif ! command -v lpunpack >/dev/null; then
+-			log "lpunpack ausente: apk add android-tools-lpunpack"
++			log "lpunpack ausente (/usr/local/bin/lpunpack da imagem Debian)"
+ 		else
+ 			# Android fica no slot A neste port; _b é só reserva.
+ 			for p in vendor_a odm_a vendor_b odm_b; do
+@@ -290,11 +290,10 @@
+ 
+ 	before=$(adsp_crashes)
+ 	if [ "$XUN_SENSORS_ROOTPD" = 1 ]; then
+-		rc-service hexagonrpcd-adsp-rootpd start >/dev/null 2>&1
+-		log "hexagonrpcd root PD iniciado"
++		log "root PD não tem unit no pacote do Debian; ignorado"
+ 	fi
+-	rc-service hexagonrpcd-adsp-sensorspd start >/dev/null 2>&1 ||
+-		die "hexagonrpcd-adsp-sensorspd não iniciou (pacote hexagonrpcd-openrc instalado?)"
++	systemctl start hexagonrpcd.service >/dev/null 2>&1 ||
++		die "hexagonrpcd não iniciou (imagem construída com SENSORS=1?)"
+ 	log "hexagonrpcd sensor PD iniciado (raiz $ROOT)"
+ 	touch /run/xun-sensors.running
+ 
+@@ -313,7 +312,7 @@
+ 	# registro). O iio-sensor-proxy só procura sensores ao iniciar, então é
+ 	# reiniciado até achar o acelerômetro.
+ 	for _ in $(seq 12); do
+-		rc-service iio-sensor-proxy restart >/dev/null 2>&1
++		systemctl restart iio-sensor-proxy.service >/dev/null 2>&1
+ 		sleep 10
+ 		if has_accel; then
+ 			log "acelerômetro disponível no iio-sensor-proxy"
+@@ -325,9 +324,8 @@
+ }
+ 
+ cmd_stop() {
+-	rc-service iio-sensor-proxy stop >/dev/null 2>&1
+-	rc-service hexagonrpcd-adsp-sensorspd stop >/dev/null 2>&1
+-	rc-service hexagonrpcd-adsp-rootpd stop >/dev/null 2>&1
++	systemctl stop iio-sensor-proxy.service >/dev/null 2>&1
++	systemctl stop hexagonrpcd.service >/dev/null 2>&1
+ 	rm -f /run/xun-sensors.running
+ 	log "sensores parados"
+ }
+@@ -337,8 +335,8 @@
+ 	[ -e "$DISABLED" ] && echo "DESATIVADO:    $(cat "$DISABLED") (queda do ADSP)"
+ 	echo "fastrpc:       $(ls -l $FASTRPC 2>/dev/null || echo ausente)"
+ 	if tree_ok; then echo "árvore:        completa ($ROOT)"; else echo "árvore:        INCOMPLETA"; tree_report; fi
+-	for s in hexagonrpcd-adsp-sensorspd hexagonrpcd-adsp-rootpd iio-sensor-proxy; do
+-		printf '%-14s %s\n' "$s:" "$(rc-service "$s" status 2>&1 | tail -n1)"
++	for s in hexagonrpcd iio-sensor-proxy; do
++		printf '%-14s %s\n' "$s:" "$(systemctl is-active "$s.service" 2>&1)"
+ 	done
+ 	echo "quedas do ADSP desde o boot: $(adsp_crashes)"
+ 	if has_accel; then echo "acelerômetro:  sim"; else echo "acelerômetro:  não"; fi
+@@ -371,7 +369,7 @@
+ 	udevadm control --reload
+ 	udevadm trigger --action=change --sysname-match=fastrpc-adsp
+ 	udevadm settle --timeout=5
+-	rc-service iio-sensor-proxy restart >/dev/null 2>&1
++	systemctl restart iio-sensor-proxy.service >/dev/null 2>&1
+ 	for _ in $(seq 15); do
+ 		has_accel && return 0
+ 		sleep 1
+@@ -436,7 +434,7 @@
+ 	if [ -n "$old" ]; then echo "$old" >"$MATRIX_RULE"; else rm -f "$MATRIX_RULE"; fi
+ 	udevadm control --reload
+ 	udevadm trigger --action=change --sysname-match=fastrpc-adsp
+-	rc-service iio-sensor-proxy restart >/dev/null 2>&1
++	systemctl restart iio-sensor-proxy.service >/dev/null 2>&1
+ 	die "nenhuma matriz combinou (tablet mexeu?). Leituras no $LOG; tente de novo"
+ }
+ 

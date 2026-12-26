@@ -1,0 +1,11 @@
+[Unit]
+Description=Runtime tuning and pstore capture
+After=local-fs.target 
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh /usr/local/lib/xun/15-stability.start
+
+[Install]
+WantedBy=multi-user.target

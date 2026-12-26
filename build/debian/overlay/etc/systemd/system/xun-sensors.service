@@ -1,0 +1,13 @@
+[Unit]
+Description=ADSP sensors (xun-sensors boot)
+After=dbus.service xun-modem.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# "boot" forks the slow SSC wait into the background
+ExecStart=/usr/bin/xun-sensors boot
+KillMode=process
+
+[Install]
+WantedBy=multi-user.target

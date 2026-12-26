@@ -1,0 +1,29 @@
+# KDE Plasma Wayland, no SDDM (tty1 autologin)
+plasma-desktop
+plasma-workspace
+kwin-wayland
+xwayland
+systemsettings
+plasma-nm
+plasma-pa
+bluedevil
+powerdevil
+kscreen
+breeze
+breeze-icon-theme
+breeze-gtk-theme
+kde-config-screenlocker
+kde-config-gtk-style
+kde-cli-tools
+kio-extras
+ksystemstats
+polkit-kde-agent-1
+xdg-desktop-portal
+xdg-desktop-portal-kde
+xdg-user-dirs
+# On-screen keyboard (@KEYBOARD@ is maliit-keyboard on trixie, plasma-keyboard on forky)
+@KEYBOARD@
+konsole
+dolphin
+kate
+firefox-esr

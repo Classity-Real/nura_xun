@@ -1,0 +1,11 @@
+[Unit]
+Description=Recover the USB gadget after replug
+After=xun-usb.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh /usr/local/lib/xun/80-usb-reconnect.start
+
+[Install]
+WantedBy=multi-user.target

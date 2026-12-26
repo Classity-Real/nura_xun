@@ -1,0 +1,12 @@
+[Unit]
+Description=Start the modem DSP and rebind ath10k (Wi-Fi)
+After=rmtfs.service tqftpserv.service
+Wants=rmtfs.service tqftpserv.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/lib/xun/modem-start
+
+[Install]
+WantedBy=multi-user.target

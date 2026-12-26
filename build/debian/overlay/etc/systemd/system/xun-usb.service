@@ -1,0 +1,14 @@
+[Unit]
+Description=xun USB gadget (MTP + NCM + ACM), formerly started by rootfs-init.sh
+After=local-fs.target sys-kernel-config.mount
+Wants=sys-kernel-config.mount
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# xun-usb-mode leaves a watcher and the MTP responder running
+ExecStart=-/usr/local/bin/xun-usb-mode default
+TimeoutStartSec=60
+
+[Install]
+WantedBy=multi-user.target

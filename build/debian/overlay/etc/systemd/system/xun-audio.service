@@ -1,0 +1,11 @@
+[Unit]
+Description=Apply the UCM speaker route
+After=local-fs.target sound.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh /usr/local/lib/xun/45-audio.start
+
+[Install]
+WantedBy=multi-user.target

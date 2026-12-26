@@ -1,0 +1,17 @@
+#!/bin/sh
+# Port of build/device/etc/local.d/60-modem.start. tqftpserv and rmtfs are
+# systemd units here (Debian's rmtfs -s already starts the modem), and
+# NetworkManager runs on its own and picks up wlan0 when it appears.
+sleep 2
+state=/sys/class/remoteproc/remoteproc0/state
+if [ -e "$state" ] && [ "$(cat "$state")" = offline ]; then
+	echo start >"$state"
+fi
+sleep 5
+drv=/sys/bus/platform/drivers/ath10k_snoc
+if [ -e "$drv" ]; then
+	echo c800000.wifi >"$drv/unbind" 2>/dev/null
+	sleep 1
+	echo c800000.wifi >"$drv/bind" 2>/dev/null
+fi
+exit 0

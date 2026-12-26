@@ -1,0 +1,10 @@
+[Unit]
+Description=Set the clock from HTTP while the RTC is wrong
+After=NetworkManager.service
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/time-sync
+
+[Install]
+WantedBy=multi-user.target

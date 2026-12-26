@@ -1,0 +1,12 @@
+[Unit]
+Description=xun compressed-memory swap
+After=local-fs.target
+Before=xun-stability.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/lib/xun/zram-swap
+
+[Install]
+WantedBy=multi-user.target

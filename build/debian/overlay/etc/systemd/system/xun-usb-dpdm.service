@@ -1,0 +1,11 @@
+[Unit]
+Description=Release the USB pull-up for charger detection
+After=xun-usb.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh /usr/local/lib/xun/75-usb-dpdm.start
+
+[Install]
+WantedBy=multi-user.target

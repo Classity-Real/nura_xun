@@ -1,0 +1,19 @@
+#!/bin/sh
+# Same behaviour as the Alpine /etc/init.d/xun-zram start(): half of RAM.
+set -u
+[ -e /sys/block/zram0 ] || modprobe zram num_devices=1 >/dev/null 2>&1 || true
+if [ ! -e /sys/block/zram0/disksize ] || [ ! -e /dev/zram0 ]; then
+	echo "zram is unavailable in the running kernel; continuing without it"
+	exit 0
+fi
+grep -q '^/dev/zram0 ' /proc/swaps && exit 0
+mem_kb=$(awk '/^MemTotal:/ {print $2; exit}' /proc/meminfo)
+size=$((${mem_kb:-0} * 1024 / 2))
+[ "$size" -gt 0 ] || exit 1
+algorithms=$(cat /sys/block/zram0/comp_algorithm 2>/dev/null)
+case " $algorithms " in
+*" [lz4] "* | *" lz4 "*) echo lz4 >/sys/block/zram0/comp_algorithm ;;
+*" [lzo-rle] "* | *" lzo-rle "*) echo lzo-rle >/sys/block/zram0/comp_algorithm ;;
+esac
+echo "$size" >/sys/block/zram0/disksize || exit 1
+/sbin/mkswap /dev/zram0 >/dev/null && /sbin/swapon -p 100 /dev/zram0

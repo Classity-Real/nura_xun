@@ -1,0 +1,75 @@
+#!/usr/bin/env python3
+"""Minimal lpunpack for Debian, which does not package Android's.
+
+Only what xun-sensors uses:  lpunpack -p NAME SUPER OUTDIR
+Reads the first (primary) metadata slot of an Android "super" partition and
+writes OUTDIR/NAME.img. SUPER is opened read-only.
+"""
+import struct
+import sys
+
+SECTOR = 512
+RESERVED = 4096
+GEOMETRY_SIZE = 4096
+GEOMETRY_MAGIC = 0x616C4467
+HEADER_MAGIC = 0x414C5030
+
+
+def fail(msg):
+    sys.exit("lpunpack: " + msg)
+
+
+def main():
+    args = sys.argv[1:]
+    if len(args) != 4 or args[0] != "-p":
+        fail("usage: lpunpack -p NAME SUPER OUTDIR")
+    _, wanted, super_path, outdir = args
+    with open(super_path, "rb") as f:
+        f.seek(RESERVED)
+        if struct.unpack("<I", f.read(4))[0] != GEOMETRY_MAGIC:
+            fail("no super geometry")
+        meta = RESERVED + 2 * GEOMETRY_SIZE
+        f.seek(meta)
+        head = f.read(128)
+        magic, major, _minor, header_size = struct.unpack_from("<IHHI", head, 0)
+        if magic != HEADER_MAGIC or major != 10:
+            fail("unsupported super metadata")
+        tables_size = struct.unpack_from("<I", head, 44)[0]
+        # table descriptors: partitions, extents (offset, count, entry size)
+        p_off, p_num, p_size = struct.unpack_from("<III", head, 80)
+        e_off, e_num, e_size = struct.unpack_from("<III", head, 92)
+        f.seek(meta + header_size)
+        tables = f.read(tables_size)
+        for i in range(p_num):
+            base = p_off + i * p_size
+            name = tables[base:base + 36].split(b"\0")[0].decode()
+            if name != wanted:
+                continue
+            _attr, first, count = struct.unpack_from("<III", tables, base + 36)
+            if count == 0:
+                fail(wanted + " is empty")
+            with open("%s/%s.img" % (outdir, wanted), "wb") as out:
+                for j in range(first, first + count):
+                    if j >= e_num:
+                        fail("extent out of range")
+                    sectors, kind, data, device = struct.unpack_from(
+                        "<QIQI", tables, e_off + j * e_size)
+                    if device != 0:
+                        fail("extent on another block device")
+                    if kind == 1:  # zero extent
+                        out.seek(sectors * SECTOR, 1)
+                        continue
+                    f.seek(data * SECTOR)
+                    left = sectors * SECTOR
+                    while left:
+                        block = f.read(min(left, 1 << 20))
+                        if not block:
+                            fail("super is truncated")
+                        out.write(block)
+                        left -= len(block)
+                out.truncate()
+            return
+    fail("no partition named " + wanted)
+
+
+main()

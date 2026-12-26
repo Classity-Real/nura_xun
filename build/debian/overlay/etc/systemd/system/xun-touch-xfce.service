@@ -1,0 +1,10 @@
+[Unit]
+Description=Un-invert touch Y for labwc (XFCE only; see 50-xfce.start)
+Before=getty@tty1.service
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c 'for d in /sys/bus/spi/devices/*; do if [ -w "$d/invert_y" ]; then echo 0 >"$d/invert_y"; fi; done'
+
+[Install]
+WantedBy=multi-user.target

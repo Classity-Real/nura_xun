@@ -1,0 +1,11 @@
+[Unit]
+Description=GPU and CPU governor latency tuning
+After=local-fs.target 
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh /usr/local/lib/xun/20-gpu-perf.start
+
+[Install]
+WantedBy=multi-user.target

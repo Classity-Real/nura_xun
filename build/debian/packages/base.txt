@@ -1,0 +1,77 @@
+# Base system (replaces alpine-base, OpenRC, eudev, elogind, musl locales)
+systemd
+systemd-sysv
+udev
+libpam-systemd
+dbus
+dbus-user-session
+polkitd
+pkexec
+login
+passwd
+adduser
+sudo
+bash
+bash-completion
+locales
+tzdata
+keyboard-configuration
+# Recovery and debug tools
+openssh-server
+openssh-client
+e2fsprogs
+util-linux
+util-linux-extra
+iproute2
+iputils-ping
+curl
+ca-certificates
+nano
+less
+htop
+tmux
+procps
+kmod
+usbutils
+pciutils
+dosfstools
+strace
+zstd
+python3-minimal
+libglib2.0-bin
+# Network and Bluetooth
+network-manager
+wpasupplicant
+iw
+rfkill
+wireless-regdb
+bluez
+chrony
+dnsmasq-base
+# Qualcomm platform helpers (QRTR name service is in the kernel)
+qbootctl
+rmtfs
+tqftpserv
+# Audio: PulseAudio as on Alpine, so only one thing changes at a time
+alsa-utils
+alsa-ucm-conf
+pulseaudio
+pulseaudio-utils
+pulseaudio-module-bluetooth
+upower
+# Graphics (freedreno/turnip)
+libgl1-mesa-dri
+libegl-mesa0
+libgbm1
+mesa-vulkan-drivers
+mesa-utils
+libdrm-tests
+# Fonts, firmware, codecs
+fonts-noto-core
+fonts-noto-color-emoji
+firmware-atheros
+firmware-qcom-soc
+gstreamer1.0-libav
+gstreamer1.0-plugins-ugly
+# MTP responder used by xun-usb-mode (its own service is masked)
+umtp-responder
