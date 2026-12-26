@@ -433,9 +433,10 @@ repair = """if [ -n "$root" ] && [ -b "$root" ]; then
 fi
 
 """
-if [ -n "$root" ] && mount -t ext4 -o rw,noatime "$root" /newroot; thenneedle = 'if [ -n "$root" ] && mount -t ext4 -o rw,noatime "$root" /newroot; then'
+needle = 'if [ -n "$root" ] && mount -t ext4 -o rw,noatime "$root" /newroot; then'
 if text.count(needle) != 1:
     raise SystemExit("could not find exactly one final root-mount point")
+text = text.replace(needle, repair + needle, 1)
 open(output, "w", encoding="utf-8").write(text)
 PYINIT
 grep -q 'xun: select root by GPT PARTLABEL=Linux' "$INIT_XUN" || {
