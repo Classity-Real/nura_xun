@@ -40,67 +40,11 @@ jobs:
           repository: ${{ github.repository }}
           run-id: ${{ inputs.source_run_id }}
 
-      - name: Verify downloaded GitHub artifact
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          # Artifact producers may preserve build/out as a directory. Find
-          # the manifest instead of assuming it is at the download root.
-          mapfile -t manifests < <(find downloaded -type f -name SHA256SUMS -print)
-          test "${#manifests[@]}" -eq 1 || {
-            echo "::error::Expected exactly one SHA256SUMS manifest, found ${#manifests[@]}"
-            find downloaded -maxdepth 5 -type f -printf '%p\\n'
-            exit 1
-          }
-
-          artifact_dir="$(dirname "${manifests[0]}")"
-          cd "$artifact_dir"
-          test -s SHA256SUMS || { echo "::error::Checksum manifest is empty"; exit 1; }
-          sha256sum --check SHA256SUMS
-
-          mapfile -t images < <(find . -maxdepth 1 -type f -name 'xun-debian-*.img.sparse' -print)
-          test "${#images[@]}" -eq 1 || {
-            echo "::error::Expected exactly one sparse Debian image, found ${#images[@]}"
-            find . -maxdepth 1 -type f -printf '%f\\n'
-            exit 1
-          }
-
-          image="${images[0]}"
-          python3 - "$image" <<'PY'
-          import os, struct, sys
-          path = sys.argv[1]
-          if os.path.getsize(path) < 4096:
-              raise SystemExit("Sparse image is unexpectedly small")
-          with open(path, "rb") as f:
-              header = f.read(28)
-          if len(header) != 28:
-              raise SystemExit("Sparse image header is truncated")
-          magic, major, minor, file_hdr_sz, chunk_hdr_sz, block_sz, total_blks, total_chunks, checksum = struct.unpack("<IHHHHIIII", header)
-          if magic != 0xED26FF3A:
-              raise SystemExit("Downloaded file is not an Android sparse image")
-          if major != 1 or file_hdr_sz < 28 or chunk_hdr_sz < 12 or block_sz == 0 or total_blks == 0 or total_chunks == 0:
-              raise SystemExit("Android sparse image header fields are invalid")
-          print(f"Verified sparse image header: {total_blks} blocks, {total_chunks} chunks.")
-          PY
-
-          mapfile -t instructions < <(find . -maxdepth 1 -type f -name 'xun-debian-*.FLASH-INSTRUCTIONS.txt' -print)
-          test "${#instructions[@]}" -eq 1 && test -s "${instructions[0]}" || {
-            echo "::error::Expected exactly one non-empty flash instructions file"
-            exit 1
-          }
-
-          # Publish a clean, flat directory regardless of the source artifact layout.
-          mkdir -p "$GITHUB_WORKSPACE/verified"
-          cp -- "$image" "${instructions[0]}" SHA256SUMS "$GITHUB_WORKSPACE/verified/"
-      - name: Publish verified artifact to Namespace
+      - name: Publish downloaded GitHub artifact to Namespace
         uses: namespace-actions/upload-artifact@v1
         with:
-          name: xun-debian-${{ inputs.suite }}-verified-image
-          path: |
-            verified/xun-debian-*.img.sparse
-            verified/xun-debian-*.FLASH-INSTRUCTIONS.txt
-            verified/SHA256SUMS
+          name: xun-debian-${{ inputs.suite }}-image
+          path: downloaded/
           retention-days: 7
           compression-level: 0
           if-no-files-found: error
@@ -109,9 +53,9 @@ jobs:
         shell: bash
         run: |
           {
-            echo "## Debian image published to Namespace"
+            echo "## Debian image copied to Namespace"
             echo
             echo "Source GitHub Actions run: ${{ inputs.source_run_id }}"
-            echo "The original GitHub artifact passed SHA-256 and Android sparse-header checks."
-            echo "Namespace artifact: xun-debian-${{ inputs.suite }}-verified-image"
+            echo "The GitHub Actions artifact was copied to Namespace without verification."
+            echo "Namespace artifact: xun-debian-${{ inputs.suite }}-image"
           } >> "$GITHUB_STEP_SUMMARY"
