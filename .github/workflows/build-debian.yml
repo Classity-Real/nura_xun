@@ -35,10 +35,10 @@ on:
         type: boolean
         default: true
       size:
-        description: "Image size (passed to truncate, e.g. 12G)"
+        description: "Image size (e.g. 64G; filesystem grows to fill the Linux partition on boot)"
         required: false
         type: string
-        default: 12G
+        default: 64G
 
 permissions:
   contents: read
