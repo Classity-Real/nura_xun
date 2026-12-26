@@ -22,6 +22,13 @@ fi
 
 # Run recovery inside the same D-Bus session as Plasma. The helper waits for
 # KWin, then obtains its live Wayland/D-Bus environment before starting Shell.
+# Alpine has no systemd user session here (elogind only), so there is no
+# plasma-plasmashell.service-style unit to restart a crashed Shell for us;
+# this script-based watchdog is the only recovery path on this image. Debian
+# deliberately drops it (see build/debian/overlay/usr/local/bin/xun-start-session)
+# because Trixie's plasma-workspace ships that systemd unit — do not remove
+# this on Alpine without an equivalent in place first.
 exec /usr/lib/libexec/plasma-dbus-run-session-if-needed /bin/sh -c '
+    /usr/local/bin/xun-plasmashell-recovery &
     exec /usr/bin/startplasma-wayland
 '
