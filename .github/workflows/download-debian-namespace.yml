@@ -98,9 +98,9 @@ jobs:
         with:
           name: xun-debian-${{ inputs.suite }}-verified-image
           path: |
-            downloaded/xun-debian-*.img.sparse
-            downloaded/xun-debian-*.FLASH-INSTRUCTIONS.txt
-            downloaded/SHA256SUMS
+            verified/xun-debian-*.img.sparse
+            verified/xun-debian-*.FLASH-INSTRUCTIONS.txt
+            verified/SHA256SUMS
           retention-days: 7
           compression-level: 0
           if-no-files-found: error
