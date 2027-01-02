@@ -207,22 +207,34 @@ is marked good at boot by `build/device/etc/local.d/10-boot-success.start`
 ## Freezes and reboots
 
 The reported symptom is a screen that stops reacting while audio keeps playing,
-which needs a forced reboot. Nothing in this tree reproduces or measures it, so
+which needs a forced reboot. Reproduced on Alpine, Debian and Arch alike with
+the same trigger -- scrolling YouTube Shorts until an autoplay ad cuts in --
+which rules out anything distro/rootfs-side (browser package, compositor,
+userspace) and points at the shared boot chain: kernel, DTB or GPU/display
+driver. The speed-bin patch below is applied unconditionally by
+`build-xun.sh` on every kernel this tree builds (not an opt-in), and the
+freeze still reproduces with it in place, so an overclocked GPU clock alone
+does not explain it either. Still no captured trace of the freeze itself, so
 the recovery path stays minimal and the evidence path stays open:
 
 - ramoops is set up (`ramoops@5d000000` in `build/kernel-dts/sm6225-xiaomi-xun.dts`,
   `CONFIG_PSTORE_RAM=y`) and `build/device/etc/local.d/15-stability.start`
-  mounts `/sys/fs/pstore` and copies it to `/var/log/pstore/`. But
-  `CONFIG_PSTORE_CONSOLE` is **not** enabled, so a record is written only by an
-  oops or a panic: an empty `/var/log/pstore/` after a freeze means the kernel
-  never died and it was the hardware watchdog (or the power key) that ended it.
-- the systemd hardware watchdog
-  (`build/debian/overlay/etc/systemd/system.conf.d/xun-watchdog.conf`,
-  `CONFIG_QCOM_WDT`) is the only automatic reset. `kernel.hung_task_panic`,
-  `kernel.panic` and `kernel.panic_on_oops` are deliberately **not** set:
-  they rebooted the tablet over ordinary slow eMMC/SD I/O and destroyed the
-  hung-task backtrace that explained it. `rcupdate.rcu_cpu_stall_suppress=1`
-  is gone from the kernel command line for the same reason.
+  mounts `/sys/fs/pstore` and copies it to `/var/log/pstore/`.
+  `CONFIG_PSTORE_CONSOLE` is now also enabled (`build/config/xun.config`), so
+  ramoops mirrors the console ring buffer continuously instead of writing a
+  record only on a formal oops/panic -- needed because this freeze is a pure
+  hang with no panic, confirmed by an empty `/var/log/pstore/` after a real
+  freeze on a kernel built before this was turned on. An empty
+  `/var/log/pstore/` on a kernel built *after* this change would mean the
+  watchdog reset happened before ramoops' own periodic flush, not that the
+  kernel stayed healthy.
+- the systemd hardware watchdog (`etc/systemd/system.conf.d/xun-watchdog.conf`,
+  now in both the Debian and Arch overlays, `CONFIG_QCOM_WDT`) is the only
+  automatic reset. `kernel.hung_task_panic`, `kernel.panic` and
+  `kernel.panic_on_oops` are deliberately **not** set: they rebooted the
+  tablet over ordinary slow eMMC/SD I/O and destroyed the hung-task backtrace
+  that explained it. `rcupdate.rcu_cpu_stall_suppress=1` is gone from the
+  kernel command line for the same reason.
 
 Suspects that are addressed in the kernel rather than in userspace:
 
@@ -249,9 +261,20 @@ Suspects that are addressed in the kernel rather than in userspace:
   retried, so a board whose DSI host probe deferred lost the display until the
   next boot) and the `pr_info`/`DRM_INFO` spam left in `dsi.c` and `dpu_kms.c`.
 
-Neither is confirmed on hardware. Before blaming a new suspect, capture the
+Neither is confirmed on hardware, and the speed-bin patch specifically is now
+ruled out as a *sole* explanation: it is applied unconditionally on every
+kernel this tree builds, yet the freeze still reproduces. A reliable trigger
+has been reported: open YouTube (the mobile/Shorts feed) in the browser and
+scroll until an autoplay ad cuts in -- the freeze reportedly follows within a
+handful of videos, every time, on Alpine/Debian/Arch alike. That points at
+rapid video-layer/plane churn (frequent format or size changes as the
+compositor swaps between feed items and ad creative) rather than a sustained
+high GPU clock, which fits a DPU/KMS atomic-commit race better than a plain
+"GPU ran too hot" overclock story. Before blaming a new suspect, capture the
 log of a freeze that happened *without* a watchdog reset: `dmesg -w` over SSH
-into another machine, or `console=ttyMSM0` on the serial console.
+into another machine, or `console=ttyMSM0` on the serial console, or (now
+that `CONFIG_PSTORE_CONSOLE=y` is enabled) just `/var/log/pstore/` after the
+watchdog's reset.
 
 ## Collecting state for a report
 
